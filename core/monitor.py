@@ -10,6 +10,7 @@ from matplotlib.colors import TwoSlopeNorm
 import matplotlib as mpl
 from matplotlib.ticker import ScalarFormatter
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
+from matplotlib.ticker import FuncFormatter
 
 mpl.rcParams.update({
     "font.family": "serif",                     # generic family
@@ -1082,7 +1083,7 @@ def plot_orbit_comparison(results_dict, t_eval, save_path='orbit_comparison.png'
     colors_alt = {'300': '#1f77b4', '400': '#ff7f0e', '500': '#2ca02c'}
     
     # Figure 1: 2x2 grid
-    fig = plt.figure(figsize=(10, 8))
+    fig = plt.figure(figsize=(14, 10))
 
     # 3D orbit - ALL models on ONE plot
     ax1 = fig.add_subplot(2, 2, 1, projection='3d')
@@ -1195,7 +1196,101 @@ def plot_orbit_comparison(results_dict, t_eval, save_path='orbit_comparison.png'
     plt.savefig(save_path, dpi=300, bbox_inches='tight', facecolor='white')
     print(f"Orbit comparison saved to: {save_path}")
 
-def plot_pos_vel_error(results_dict, t_eval, save_path='orbit_comparison_error.png'):
+
+def plot_pos_vel_error(results_dict, t_eval, save_path='orbit_comparison_error.png', log_scale=False):
+    """Position and velocity errors with twin axes"""
+    from matplotlib.lines import Line2D
+
+    fig, (ax_pos, ax_vel) = plt.subplots(2, 1, figsize=(6, 6))
+
+    # for drag use:
+    colors_alt = {'300': '#D87F7F', '400': '#A4B86E', '500': '#6B8CD4'}
+    # for srp use:
+    #colors_alt = {'500': '#D87F7F', '1000': '#A4B86E', '1500': '#6B8CD4'}
+    altitudes = sorted([k for k in results_dict.keys() if k != 't_eval'], key=int)
+
+    # Position error
+
+    for i, alt in enumerate(altitudes):
+        alt_results = results_dict[alt]
+        alt_t_eval = alt_results.get('t_eval', t_eval)
+        if 'ground_truth' in alt_results and 'ann' in alt_results:
+            r_true = alt_results['ground_truth'].sol(alt_t_eval)[:3, :].T
+            r_test = alt_results['ann'].sol(alt_t_eval)[:3, :].T
+            pos_error = compute_position_error(r_true, r_test)
+            ax_pos.plot(alt_t_eval / 3600, pos_error, '-', #label="ANN" if i == 0 else None,
+                       color=colors_alt[alt], linewidth=1.5)
+
+        if 'ground_truth' in alt_results and 'spherical' in alt_results:
+            r_true = alt_results['ground_truth'].sol(alt_t_eval)[:3, :].T
+            r_test = alt_results['spherical'].sol(alt_t_eval)[:3, :].T
+            pos_error = compute_position_error(r_true, r_test)
+            ax_pos.plot(alt_t_eval / 3600, pos_error, '--', #label="Spherical" if i == 0 else None,
+                        color=colors_alt[alt], linewidth=1.5)
+
+    ax_pos.set_xlabel('Time [hours]')
+    ax_pos.set_ylabel('Position Error [m]')
+    if log_scale:
+        ax_pos.set_yscale("log")
+        ax_pos.set_ylim(0.0001, ax_pos.get_ylim()[1])
+
+    ax_pos.minorticks_on()
+    ax_pos.grid(which='major', linestyle='-', alpha=0.8)
+    ax_pos.grid(which='minor', linestyle=':', alpha=0.5)
+    legend_elements = [
+    Line2D([0], [0], color='black', linestyle='-', label='ANN'),
+    Line2D([0], [0], color='black', linestyle='--', label='Spherical')
+    ]
+    ax_pos.legend(handles=legend_elements, loc="lower right")
+
+    # Velocity error
+    for alt in altitudes:
+        alt_results = results_dict[alt]
+        alt_t_eval = alt_results.get('t_eval', t_eval)
+        if 'ground_truth' in alt_results and 'ann' in alt_results:
+            v_true = alt_results['ground_truth'].sol(alt_t_eval)[3:, :].T
+            v_test = alt_results['ann'].sol(alt_t_eval)[3:, :].T
+            vel_error = compute_velocity_error(v_true, v_test)
+            ax_vel.plot(alt_t_eval / 3600, vel_error, '-', #label="ANN" if i == 0 else None,
+                       color=colors_alt[alt], linewidth=1.5)
+        if 'ground_truth' in alt_results and 'spherical' in alt_results:
+            v_true = alt_results['ground_truth'].sol(alt_t_eval)[3:, :].T
+            v_test = alt_results['spherical'].sol(alt_t_eval)[3:, :].T
+            vel_error = compute_velocity_error(v_true, v_test)
+            ax_vel.plot(alt_t_eval / 3600, vel_error, '--', #label="Spherical" if i == 0 else None,
+                        color=colors_alt[alt], linewidth=1.5)
+
+    ax_vel.set_xlabel('Time [hours]')
+    ax_vel.set_ylabel('Velocity Error [m/s]')
+    if log_scale:
+        ax_vel.set_yscale("log")
+        ax_vel.set_ylim(1e-7, ax_vel.get_ylim()[1])
+
+    ax_vel.minorticks_on()
+    ax_vel.grid(which='major', linestyle='-', alpha=0.8)
+    ax_vel.grid(which='minor', linestyle=':', alpha=0.5)
+
+
+    legend_elements = [
+    Line2D([0], [0], color='black', linestyle='-', label='ANN'),
+    Line2D([0], [0], color='black', linestyle='--', label='Spherical')
+    ]
+    ax_vel.legend(handles=legend_elements, loc="lower right")
+
+
+    # Single legend at top with 3 columns
+    legend_elements = [Line2D([0], [0], color=colors_alt[alt], lw=2, label=f'{alt} km')
+                       for alt in altitudes]
+
+    fig.legend(handles=legend_elements, loc='upper center', ncol=3,
+           bbox_to_anchor=(0.5, 0.14), frameon=True, title='Altitude')
+
+    plt.tight_layout()
+    plt.subplots_adjust(top=0.95, bottom=0.22)
+    plt.savefig(save_path, dpi=600, bbox_inches='tight', facecolor='white')
+    print(f"Error comparison plot saved to: {save_path}")
+
+def plot_pos_vel_error_(results_dict, t_eval, save_path='orbit_comparison_error.png'):
     """Position and velocity errors with two legend boxes"""
     from matplotlib.lines import Line2D
     
@@ -1223,7 +1318,7 @@ def plot_pos_vel_error(results_dict, t_eval, save_path='orbit_comparison_error.p
     ax_pos.set_xlabel('Time [hours]')
     ax_pos.set_ylabel('Position Error [km]')
     ax_pos.set_title('Position Error')
-    ax_pos.set_yscale('log')
+    #ax_pos.set_yscale('log')
     ax_pos.grid(True, alpha=0.3)
     
     # Create two legend boxes for position
@@ -1231,10 +1326,7 @@ def plot_pos_vel_error(results_dict, t_eval, save_path='orbit_comparison_error.p
                        for alt in altitudes]
     legend2_elements = [Line2D([0], [0], color='black', lw=2, linestyle='-', label='ANN'),
                        Line2D([0], [0], color='black', lw=2, linestyle='--', label='Spherical')]
-    
-    legend1 = ax_pos.legend(handles=legend1_elements, loc='upper left', title='Altitude')
-    ax_pos.add_artist(legend1)
-    ax_pos.legend(handles=legend2_elements, loc='lower right', title='Model')
+
     
     # Velocity error
     for alt in altitudes:
@@ -1256,13 +1348,23 @@ def plot_pos_vel_error(results_dict, t_eval, save_path='orbit_comparison_error.p
     ax_vel.set_xlabel('Time [hours]')
     ax_vel.set_ylabel('Velocity Error [m/s]')
     ax_vel.set_title('Velocity Error')
-    ax_vel.set_yscale('log')
+    #ax_vel.set_yscale('log')
     ax_vel.grid(True, alpha=0.3)
     
     # Create two legend boxes for velocity
-    legend1 = ax_vel.legend(handles=legend1_elements, loc='lower left', title='Altitude')
+    # For position subplot
+    legend1 = ax_pos.legend(handles=legend1_elements, loc='center left',
+                            bbox_to_anchor=(1, 0.65), title='Altitude')
+    ax_pos.add_artist(legend1)
+    ax_pos.legend(handles=legend2_elements, loc='center left',
+                    bbox_to_anchor=(1, 0.35), title='Model')
+
+    # For velocity subplot
+    legend1 = ax_vel.legend(handles=legend1_elements, loc='center left',
+                            bbox_to_anchor=(1, 0.65), title='Altitude')
     ax_vel.add_artist(legend1)
-    ax_vel.legend(handles=legend2_elements, loc='lower right', title='Model')
+    ax_vel.legend(handles=legend2_elements, loc='center left',
+                    bbox_to_anchor=(1, 0.35), title='Model')
     
     plt.tight_layout()
     plt.savefig(save_path, dpi=300, bbox_inches='tight', facecolor='white')
@@ -1274,6 +1376,7 @@ def plot_orbit_hill_frame(results_dict, t_eval, save_path='hill_orbit_comparison
     from mpl_toolkits.mplot3d.art3d import Line3DCollection
     
     altitudes = sorted([k for k in results_dict.keys() if k != 't_eval'])
+    altitudes = ['300']
     colors_alt = {'300': '#1f77b4', '400': '#ff7f0e', '500': '#2ca02c'}
     
     fig = plt.figure(figsize=(10, 6))
@@ -1303,6 +1406,7 @@ def plot_orbit_hill_frame(results_dict, t_eval, save_path='hill_orbit_comparison
             points = rho_list.reshape(-1, 1, 3)
             segments = np.concatenate([points[:-1], points[1:]], axis=1)
             lc = Line3DCollection(segments, cmap='inferno', linewidth=1.5, alpha=altitude_alpha[alt])
+            # lc = Line3DCollection(segments, cmap='inferno', linewidth=1.5)#, hatch=altitude_hatch[alt])
             lc.set_array(alt_t_eval[:-1] / 3600)
             ax.add_collection(lc)
 
@@ -1316,9 +1420,12 @@ def plot_orbit_hill_frame(results_dict, t_eval, save_path='hill_orbit_comparison
         ax.auto_scale_xyz([min_x, max_x],
                           [min_y, max_y],
                           [min_z, max_z])
-        
+
         labels_model = {'spherical': 'Spherical Model', 'ann': 'ANN Model'}
         ax.set_title(labels_model[model_name])
+        ax.set_xlabel('Radial [m]')
+        ax.set_ylabel('Along Track [m]')
+        ax.set_zlabel('Cross Track [m]')
 
         for axis in [ax.xaxis, ax.yaxis, ax.zaxis]:
             fmt = ScalarFormatter(useMathText=True)
@@ -1329,7 +1436,7 @@ def plot_orbit_hill_frame(results_dict, t_eval, save_path='hill_orbit_comparison
         ax.set_xlabel('Radial [m]')
         ax.set_ylabel('Along Track [m]')
         ax.set_zlabel('Cross Track [m]')
-    
+
     plt.subplots_adjust(right=0.99)
     
     # Add colorbar
@@ -1337,6 +1444,67 @@ def plot_orbit_hill_frame(results_dict, t_eval, save_path='hill_orbit_comparison
     cbar.set_label('Time [h]', rotation=270, labelpad=15)
     
     plt.tight_layout(rect=[0, 0, 0.8, 1])
+    plt.savefig(save_path, dpi=300, bbox_inches='tight', facecolor='white')
+    print(f"Hill frame saved to: {save_path}")
+
+def clean_formatter(x, pos):
+    if x == 0:
+        return '0'
+    abs_x = abs(x)
+    if abs_x < 0.01 or abs_x >= 100:
+        return f'{x:.0e}'
+    elif abs_x < 1:
+        return f'{x:.2f}'
+    else:
+        return f'{x:.0f}'
+
+def plot_orbit_hill_frame_alt(results_dict, t_eval, alt, save_path='hill_orbit_comparison.png'):
+
+    alt_results = results_dict[alt]
+    alt_t_eval = alt_results.get('t_eval', t_eval)
+
+    r_true = alt_results['ground_truth'].sol(alt_t_eval)[:3, :].T
+    v_true = alt_results['ground_truth'].sol(alt_t_eval)[3:, :].T
+
+    fig = plt.figure(figsize=(8, 5))
+
+    lc_list = []
+    for i, model_name in enumerate(['spherical', 'ann']):
+        ax = fig.add_subplot(1, 2, i + 1, projection='3d')
+
+        r_test = alt_results[model_name].sol(alt_t_eval)[:3, :].T
+        rel_pos = r_test - r_true
+        rho = np.array([get_hill_frame_ON(r_c, v_c) @ r_d
+                        for r_d, r_c, v_c in zip(rel_pos, r_true, v_true)])/1000
+
+        # Line collection with time colormap
+        points = rho.reshape(-1, 1, 3)
+        segments = np.concatenate([points[:-1], points[1:]], axis=1)
+        lc = Line3DCollection(segments, cmap='GnBu', linewidth=1.5)
+        lc.set_array(alt_t_eval[:-1] / 3600)
+        ax.add_collection(lc)
+        lc_list.append(lc)
+        # Fix axis limits from data
+        pad = 0.1  # 10% padding
+        for axis, idx in [('x', 0), ('y', 1), ('z', 2)]:
+            dmin, dmax = rho[:, idx].min(), rho[:, idx].max()
+            margin = max((dmax - dmin) * pad, 1e-3)  # avoid zero range
+            getattr(ax, f'set_{axis}lim')(dmin - margin, dmax - margin)
+
+        labels = {'spherical': 'Spherical Model', 'ann': 'ANN Model'}
+        ax.set_title(labels[model_name])
+        ax.set_xlabel('Radial [km]')
+        ax.set_ylabel('Along-track [km]')
+        ax.set_zlabel('Cross-track [km]')
+
+        for axis in [ax.xaxis, ax.yaxis, ax.zaxis]:
+            axis.set_major_formatter(FuncFormatter(clean_formatter))
+
+    fig.subplots_adjust(left=0.01, right=0.93, bottom=0.22, wspace=0.14, top=0.93)
+    cbar_ax = fig.add_axes([0.25, 0.15, 0.5, 0.03])
+    cbar = fig.colorbar(lc_list[0], cax=cbar_ax, orientation='horizontal')
+    cbar.set_label('Time [h]', labelpad=10)
+
     plt.savefig(save_path, dpi=300, bbox_inches='tight', facecolor='white')
     print(f"Hill frame saved to: {save_path}")
 
