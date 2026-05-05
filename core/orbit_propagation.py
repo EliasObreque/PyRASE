@@ -165,10 +165,8 @@ def orbital_derivatives(t, state, params):
         A_ref = params['A_ref']
         mass = params['mass']
 
-        v_body = v_eci  # Body frame = ECI frame (simplified)
-
         if params['include_drag']:
-            F_drag = spherical_drag_force(v_body, sim_data, A_ref, mass)
+            F_drag = spherical_drag_force(v_eci, sim_data, A_ref, mass)
             a_pert += F_drag / mass
 
         if params['include_srp']:

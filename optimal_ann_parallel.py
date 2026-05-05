@@ -50,10 +50,10 @@ mpl.rcParams.update({
 
 # Data paths
 MAIN_FOLDER = "./results/data/"
-DATA_PATH = MAIN_FOLDER + "rect_prism_data_1000_sample_10000"
-
+# DATA_PATH = MAIN_FOLDER + "rect_prism_data_1000_sample_10000"
+DATA_PATH = MAIN_FOLDER + "aqua_b_data_1000_sample_10000"
 # Model type
-PERTURBATION_STATE = 'srp_f'
+PERTURBATION_STATE = 'drag_t'
 
 
 # Extract base filename for output folder
@@ -72,9 +72,9 @@ THRESHOLD_VALUE = None
 # HYPERPARAMETER GRID
 # ==========================
 
-LAYERS_LIST = [3, 4, 5, 6, 7, 8]
-HIDDEN_LIST = [3, 4, 5, 6, 7, 8]
-ACT_LIST = ["relu", "tanh"]
+LAYERS_LIST = [3, 4, 5]
+HIDDEN_LIST = [3, 4, 5]
+ACT_LIST = ["tanh"]
 LR_LIST = [1e-2, 1e-3]
 BATCH_LIST = [64, 128]
 SEEDS = [0, 1, 2]
@@ -85,7 +85,7 @@ PATIENCE = 10
 WEIGHT_DECAY = 1e-4
 
 # Parallelization settings
-N_WORKERS = max(1, int(cpu_count()-1))
+N_WORKERS = max(1, int(cpu_count()-4))
 print(f"Available CPUs: {cpu_count()}, Using: {N_WORKERS} workers")
 
 # Device

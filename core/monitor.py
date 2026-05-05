@@ -8,6 +8,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import TwoSlopeNorm
 import matplotlib as mpl
+from matplotlib.ticker import ScalarFormatter
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
 mpl.rcParams.update({
@@ -1081,7 +1082,7 @@ def plot_orbit_comparison(results_dict, t_eval, save_path='orbit_comparison.png'
     colors_alt = {'300': '#1f77b4', '400': '#ff7f0e', '500': '#2ca02c'}
     
     # Figure 1: 2x2 grid
-    fig = plt.figure(figsize=(14, 10))
+    fig = plt.figure(figsize=(10, 8))
 
     # 3D orbit - ALL models on ONE plot
     ax1 = fig.add_subplot(2, 2, 1, projection='3d')
@@ -1275,12 +1276,15 @@ def plot_orbit_hill_frame(results_dict, t_eval, save_path='hill_orbit_comparison
     altitudes = sorted([k for k in results_dict.keys() if k != 't_eval'])
     colors_alt = {'300': '#1f77b4', '400': '#ff7f0e', '500': '#2ca02c'}
     
-    fig = plt.figure(figsize=(10, 5))
+    fig = plt.figure(figsize=(10, 6))
     fig.suptitle("Relative Position - Hill Frame")
     altitude_hatch = {'300': '*', '400': '-', '500': 'o'}
+    altitude_alpha = {'300': 0.6, '400': 0.8, '500': 1.0}
     for i, model_name in enumerate(['spherical', 'ann']):
         ax = fig.add_subplot(1, 2, i + 1, projection='3d')
-        
+
+        min_x = 1e10; min_y = 1e10; min_z = 1e10
+        max_x = -1e10; max_y = -1e10; max_z = -1e10
         for alt in altitudes:
             alt_results = results_dict[alt]
             alt_t_eval = alt_results.get('t_eval', t_eval)
@@ -1294,27 +1298,45 @@ def plot_orbit_hill_frame(results_dict, t_eval, save_path='hill_orbit_comparison
             
             rel_pos = r_test - r_true
             rho_list = np.array([get_hill_frame_ON(r_c, v_c) @ r_d 
-                                for r_d, r_c, v_c in zip(rel_pos, r_true, v_true)]) / 1000
+                                for r_d, r_c, v_c in zip(rel_pos, r_true, v_true)])
             
             points = rho_list.reshape(-1, 1, 3)
             segments = np.concatenate([points[:-1], points[1:]], axis=1)
-            lc = Line3DCollection(segments, cmap='inferno', linewidth=1.5, hatch=altitude_hatch[alt])
+            lc = Line3DCollection(segments, cmap='inferno', linewidth=1.5, alpha=altitude_alpha[alt])
             lc.set_array(alt_t_eval[:-1] / 3600)
             ax.add_collection(lc)
+
+            min_x = rho_list[:, 0].min() if rho_list[:, 0].min() < min_x else min_x
+            min_y = rho_list[:, 1].min() if rho_list[:, 1].min() < min_y else min_y
+            min_z = rho_list[:, 2].min() if rho_list[:, 2].min() < min_z else min_z
+            max_x = rho_list[:, 0].max() if rho_list[:, 0].max() > max_x else max_x
+            max_y = rho_list[:, 1].max() if rho_list[:, 1].max() > max_y else max_y
+            max_z = rho_list[:, 2].max() if rho_list[:, 2].max() > max_z else max_z
+
+        ax.auto_scale_xyz([min_x, max_x],
+                          [min_y, max_y],
+                          [min_z, max_z])
         
         labels_model = {'spherical': 'Spherical Model', 'ann': 'ANN Model'}
         ax.set_title(labels_model[model_name])
-        ax.set_xlabel('Radial [km]')
-        ax.set_ylabel('Along Track [km]')
-        ax.set_zlabel('Cross Track [km]')
+
+        for axis in [ax.xaxis, ax.yaxis, ax.zaxis]:
+            fmt = ScalarFormatter(useMathText=True)
+            fmt.set_scientific(True)
+            fmt.set_powerlimits((-2, 3))  # use scientific outside 0.01 to 1000
+            axis.set_major_formatter(fmt)
+
+        ax.set_xlabel('Radial [m]')
+        ax.set_ylabel('Along Track [m]')
+        ax.set_zlabel('Cross Track [m]')
     
-    plt.subplots_adjust(right=0.98)
+    plt.subplots_adjust(right=0.99)
     
     # Add colorbar
     cbar = fig.colorbar(lc, ax=fig.get_axes(), shrink=0.8, aspect=20)
     cbar.set_label('Time [h]', rotation=270, labelpad=15)
     
-    plt.tight_layout(rect=[0, 0, 0.85, 1])
+    plt.tight_layout(rect=[0, 0, 0.8, 1])
     plt.savefig(save_path, dpi=300, bbox_inches='tight', facecolor='white')
     print(f"Hill frame saved to: {save_path}")
 
@@ -1325,7 +1347,7 @@ def plot_error_statistics(results_dict, t_eval, save_path='error_statistics.png'
     altitudes = sorted([k for k in results_dict.keys() if k != 't_eval'])
     colors_alt = {'300': '#1f77b4', '400': '#ff7f0e', '500': '#2ca02c'}
 
-    fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+    fig, axes = plt.subplots(2, 3, figsize=(8, 6))
 
     # Spherical - Position components
     ax = axes[0, 0]

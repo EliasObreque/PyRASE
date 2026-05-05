@@ -21,7 +21,7 @@ kB = 1.3806488e-23 # J/K
 
 def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
                      filename: str, force: bool,
-                     res_x:int = 500, res_y:int = 500, save_analytical=False,
+                     res_x:int = 500, res_y:int = 500, save_analytical=False, show_first=True,
                      save_data=True, reference_geometry="Sphere"):
     
     data_mesh = {"r_": [],
@@ -87,6 +87,10 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
         
         for r_inout in tqdm(sphere_vectors, "Computation of perturbation", N_SAMPLE):
             res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=0)
+
+            if show_first:
+                show_ray_tracing_fast(mesh, res_prop, filename="", show_mesh=True, save_3d=False)
+                show_first = False
 
             F_drag_total, T_drag_total, F_srp_total, T_srp_total = compute_ray_perturbation_step(res_prop, sim_data)
 

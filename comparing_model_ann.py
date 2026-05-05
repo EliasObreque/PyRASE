@@ -46,7 +46,7 @@ MESH = MESH.triangulate().clean()
 MESH = MESH.subdivide(1, subfilter='linear').clean()
 
 # Spacecraft parameters
-mass = 100.0  # kg (3U CubeSat)
+mass = 10.0  # kg (3U CubeSat)
 
 # ==========================
 # EXAMPLE 1: BASIC COMPARISON
@@ -66,8 +66,8 @@ def example_basic_comparison(alt_km, n_orbits, model_name_path, config_path):
     if os.path.exists(mesh_path):
         mesh = pv.read(mesh_path)
         print(f"\nMesh loaded: {mesh_path}")
-    plotter = pv.Plotter()
-    plotter.add_mesh(mesh)
+    #plotter = pv.Plotter()
+    #plotter.add_mesh(mesh)
     #plotter.show()
     lx, ly, lz = mesh.bounds_size
     a_ref = (lx*ly + lx*lz + ly*lz) / 3
@@ -87,6 +87,7 @@ def example_basic_comparison(alt_km, n_orbits, model_name_path, config_path):
     except:
         print(f"Warning: Could not load ANN model from {model_path}")
         print("Will only compare ground truth and spherical models")
+        return None
         ann_model = None
         ann_scaler = None
 
@@ -100,7 +101,7 @@ def example_basic_comparison(alt_km, n_orbits, model_name_path, config_path):
 
     a = R_EARTH + alt_km * 1e3  # m
     e = 0.001
-    i = np.deg2rad(80.0)
+    i = np.deg2rad(45.0)
 
     # Simple initial state (circular orbit in equatorial plane)
     r0 = np.array([a, 0, 0])
@@ -235,7 +236,7 @@ if __name__ == "__main__":
        
     # -----------------------------------------------------
     # user option
-    n_orbits = 0.1
+    n_orbits = 16
 
 
     out_dir = "./results/example_basic/"
@@ -249,7 +250,7 @@ if __name__ == "__main__":
     out_dir = "./results/example_basic/" + model_name_path + config_path
     os.makedirs(out_dir, exist_ok=True)
 
-    if not os.path.exists(out_dir + name):
+    if not os.path.exists(out_dir + name) or True:
         results_300 = example_basic_comparison(300.0, n_orbits, model_name_path, config_path)
         results_400 = example_basic_comparison(400.0, n_orbits, model_name_path, config_path)
         results_500 = example_basic_comparison(500.0, n_orbits, model_name_path, config_path)
