@@ -298,5 +298,68 @@ def compare_all_methods(n_points=200):
     
     return lhs_vectors, halton_vectors, fibonacci_vectors
 
+import numpy as np
+
+
+def pitch_sweep(n_points=61, pitch_range_deg=15.0):
+    """Sweep pitch (rotation around X) with yaw=0.
+    Flow nominal direction: [0, 0, -1] (along -Z).
+    Pitch rotates in Y-Z plane.
+    """
+    angles = np.linspace(-pitch_range_deg, pitch_range_deg, n_points)
+    vectors = np.zeros((n_points, 3))
+    for i, deg in enumerate(angles):
+        rad = np.radians(deg)
+        vectors[i] = [0.0, np.sin(rad), -np.cos(rad)]
+    return angles, vectors
+
+
+def yaw_sweep(n_points=61, yaw_range_deg=15.0):
+    """Sweep yaw (rotation around Y) with pitch=0.
+    Flow nominal direction: [0, 0, -1] (along -Z).
+    Yaw rotates in X-Z plane.
+    """
+    angles = np.linspace(-yaw_range_deg, yaw_range_deg, n_points)
+    vectors = np.zeros((n_points, 3))
+    for i, deg in enumerate(angles):
+        rad = np.radians(deg)
+        vectors[i] = [np.sin(rad), 0.0, -np.cos(rad)]
+    return angles, vectors
+
+
+def pitch_yaw_grid(n_points=31, pitch_range_deg=15.0, yaw_range_deg=15.0):
+    """Combined pitch x yaw grid.
+    Returns flat arrays for use as sphere_vectors.
+    """
+    pitch_angles = np.linspace(-pitch_range_deg, pitch_range_deg, n_points)
+    yaw_angles = np.linspace(-yaw_range_deg, yaw_range_deg, n_points)
+    pitch_grid, yaw_grid = np.meshgrid(pitch_angles, yaw_angles)
+    pitch_flat = pitch_grid.ravel()
+    yaw_flat = yaw_grid.ravel()
+
+    vectors = np.zeros((len(pitch_flat), 3))
+    for i in range(len(pitch_flat)):
+        p = np.radians(pitch_flat[i])
+        y = np.radians(yaw_flat[i])
+        # Combined rotation: first yaw around Y, then pitch around X
+        vectors[i] = [np.sin(y) * np.cos(p),
+                      np.sin(p),
+                      -np.cos(y) * np.cos(p)]
+    return pitch_flat, yaw_flat, vectors
+
 if __name__ == "__main__":
     lhs, halton, fib = compare_all_methods(n_points=500)
+
+    # Quick test: print nominal and a few samples
+    pitch_angles, pitch_vecs = pitch_sweep(n_points=61, pitch_range_deg=15.0)
+    yaw_angles, yaw_vecs = yaw_sweep(n_points=61, yaw_range_deg=15.0)
+
+    print(f"Pitch sweep: {len(pitch_vecs)} vectors, range [{pitch_angles[0]:.1f}, {pitch_angles[-1]:.1f}] deg")
+    print(f"  Nominal (0 deg): {pitch_vecs[30]}")
+    print(f"  +5 deg:          {pitch_vecs[40]}")
+    print(f"  +15 deg:         {pitch_vecs[60]}")
+    print()
+    print(f"Yaw sweep: {len(yaw_vecs)} vectors, range [{yaw_angles[0]:.1f}, {yaw_angles[-1]:.1f}] deg")
+    print(f"  Nominal (0 deg): {yaw_vecs[30]}")
+    print(f"  +5 deg:          {yaw_vecs[40]}")
+    print(f"  +15 deg:         {yaw_vecs[60]}")

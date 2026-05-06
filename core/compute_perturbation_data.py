@@ -87,9 +87,11 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
         
         for r_inout in tqdm(sphere_vectors, "Computation of perturbation", N_SAMPLE):
             res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=0)
+            A_ref = np.sum(res_prop.get("area_proj", A_ref))
 
             if show_first:
                 show_ray_tracing_fast(mesh, res_prop, filename="", show_mesh=True, save_3d=False)
+                print(f"Area: {np.sum(res_prop.get("area_proj", A_ref))}")
                 show_first = False
 
             F_drag_total, T_drag_total, F_srp_total, T_srp_total = compute_ray_perturbation_step(res_prop, sim_data)
@@ -112,7 +114,7 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
                 ca = cn = cs = 99
                 error_ca = error_cn = error_cs = 99
 
-            A_ref = res_prop.get("A_fem_proj", A_ref)
+
             Cr_model = np.linalg.norm(F_srp_total) / A_ref / P_SRP
             T_ratio = (T_wall / T_inf)
             s = (v_inf / vm)

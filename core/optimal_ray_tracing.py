@@ -114,16 +114,13 @@ def compute_ray_tracing_fast_optimized(mesh: pv.PolyData, r_source: np.ndarray,
     cos_th = np.einsum('ij,j->i', n, r_source)
 
     # area projected
-    n_proj = mesh.cell_normals
+    # n_proj = mesh.cell_normals
     # Vectorized normalization with safe handling of zero/NaN norms
-    norms_proj = np.linalg.norm(n_proj, axis=1, keepdims=True)
-    norms_proj = np.where(norms_proj < 1e-12, 1.0, norms_proj)  # Avoid division by zero
-    n_proj = n_proj / norms_proj
-    a_fem = mesh.compute_cell_sizes(length=False, area=True, volume=False)['Area']
-    a_fem = np.asarray(a_fem, dtype=np.float64)
-    cos_th_proj = np.einsum('ij,j->i', n_proj, r_source)
-    proj_ids = cos_th_proj <= 0
-    area_proj_mesh = np.sum(a_fem[proj_ids] * np.abs(cos_th_proj[proj_ids]))
+    # norms_proj = np.linalg.norm(n_proj, axis=1, keepdims=True)
+    # norms_proj = np.where(norms_proj < 1e-12, 1.0, norms_proj)  # Avoid division by zero
+    # n_proj = n_proj / norms_proj
+    # a_fem = mesh.compute_cell_sizes(length=False, area=True, volume=False)['Area']
+    # a_fem = np.asarray(a_fem, dtype=np.float64)
 
     # === 8. Filter back-facing triangles (OPTIMIZED - vectorized) ===
     mask = cos_th < -1e-12
@@ -133,6 +130,7 @@ def compute_ray_tracing_fast_optimized(mesh: pv.PolyData, r_source: np.ndarray,
     cell_ids_filtered = cell_ids[mask]
     cos_th_filtered = cos_th[mask]
     n_filtered = n[mask]
+    # a_fem_filtered = a_fem[mask]
 
     # === 9. Package results ===
     res_prop = {
@@ -147,7 +145,6 @@ def compute_ray_tracing_fast_optimized(mesh: pv.PolyData, r_source: np.ndarray,
         "hit_points": hit_points,
         "ray_ids": ray_ids_filtered,
         "cell_ids": cell_ids_filtered,
-        'A_fem_proj': area_proj_mesh,
         "res_x": res_x,
         "res_y": res_y,
         "ray_starts": starts,
