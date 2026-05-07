@@ -22,7 +22,8 @@ kB = 1.3806488e-23 # J/K
 def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
                      filename: str, force: bool,
                      res_x:int = 500, res_y:int = 500, save_analytical=False, show_first=True,
-                     save_data=True, reference_geometry="Sphere"):
+                     save_data=True, reference_geometry="Sphere", force_area=False,
+                     up_ref=np.array([0.0, 0.0, 1.0])):
     
     data_mesh = {"r_": [],
                  #"mesh_results": [],
@@ -43,6 +44,7 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
                  "Cr_model": [],
                  "Cd_sphere": [],
                  "Cd_model": [],
+                 "Cl_model": [],
                  "Cr_error": []
                  }
     
@@ -87,11 +89,12 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
         
         for r_inout in tqdm(sphere_vectors, "Computation of perturbation", N_SAMPLE):
             res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=0)
-            A_ref = np.sum(res_prop.get("area_proj", A_ref))
+            if not force_area:
+                A_ref = np.sum(res_prop.get("area_proj", A_ref))
 
             if show_first:
                 show_ray_tracing_fast(mesh, res_prop, filename="", show_mesh=True, save_3d=False)
-                print(f"Area: {np.sum(res_prop.get("area_proj", A_ref))}")
+                print(f"Area: {np.sum(res_prop.get('area_proj', A_ref))}")
                 show_first = False
 
             F_drag_total, T_drag_total, F_srp_total, T_srp_total = compute_ray_perturbation_step(res_prop, sim_data)
@@ -100,6 +103,41 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
             C_N = F_drag_total[2] / (q_inf * A_ref)
             C_S = F_drag_total[1] / (q_inf * A_ref)
 
+            # Wind-axis CD / CL: single velocity direction r_inout (shape (3,)), not a batch
+            r_vec = np.asarray(r_inout, dtype=float).reshape(3)
+            v_mag = np.linalg.norm(r_vec)
+            if v_mag < 1e-15:
+                v_hat = np.zeros(3)
+            else:
+                v_hat = r_vec / v_mag
+            Fd = np.asarray(F_drag_total, dtype=float).reshape(3)
+            f_parallel = float(np.dot(Fd, v_hat))
+            f_perp_vec = Fd - f_parallel * v_hat
+            c_d_flow = f_parallel / (q_inf * A_ref)
+
+            side = np.cross(v_hat, up_ref)
+            side_mag = np.linalg.norm(side)
+            if side_mag < 1e-10:
+                # v_hat nearly parallel to up_ref, fallback to Z axis
+                fallback = np.array([0.0, 0.0, 1.0])
+                side = np.cross(v_hat, fallback)
+                side_mag = np.linalg.norm(side)
+                if side_mag < 1e-10:
+                    # v_hat also parallel to Z, use X
+                    side = np.cross(v_hat, np.array([1.0, 0.0, 0.0]))
+                    side_mag = np.linalg.norm(side)
+
+            side_hat = side / side_mag
+
+            # Lift direction: completes right-handed triad
+            lift_hat = np.cross(side_hat, v_hat)
+
+            norm_l = np.linalg.norm(lift_hat)
+            if norm_l > 1e-15:
+                lift_hat = lift_hat / norm_l
+            else:
+                lift_hat = np.zeros(3)
+            c_l_flow = np.dot(f_perp_vec, lift_hat) / (q_inf * A_ref)
             # ERROR
             if save_analytical:
                 ca, cs, cn, _ = compute_analytical_prism_coefficients(
@@ -119,9 +157,13 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
             T_ratio = (T_wall / T_inf)
             s = (v_inf / vm)
             Cd_sphere = get_sphere_drag_coefficient(s, T_ratio, sigma_N, sigma_T)
-            Cd_model = np.linalg.norm(F_drag_total) / A_ref / q_inf
-            print(f"\n Currents DRAG values. CD sphere: {Cd_sphere} - CD model: {Cd_model}", A_ref)
-            print(f"\n Currents SRP values. CR sphere: {Cr} - CR model: {Cr_model}", A_ref)
+            cd_total = np.linalg.norm(F_drag_total) / (A_ref * q_inf)
+            # print(
+            #     f"\n Currents DRAG values. CD sphere: {Cd_sphere} - "
+            #     f"CD parallel (flow): {c_d_flow} - CD total (||F||): {cd_total}",
+            #     A_ref,
+            # )
+            # print(f"\n Currents SRP values. CR sphere: {Cr} - CR model: {Cr_model}", A_ref)
             if save_analytical:
                 error_cr = Cr_model - Cr
                 print(f"\nCoefficients errors: Ca = {error_ca}, Cn = {error_cn}, Cs = {error_cs}, Cr = {error_cr}")
@@ -151,9 +193,10 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
             data_mesh["Cr_CB"].append(Cr)
             data_mesh["Cr_model"].append(Cr_model)
             data_mesh["Cd_sphere"].append(Cd_sphere)
-            data_mesh["Cd_model"].append(Cd_model)
+            data_mesh["Cd_model"].append(c_d_flow)
+            data_mesh["Cl_model"].append(c_l_flow)
             data_mesh["Cr_error"].append(error_cr)
-            print("Force:", F_srp_total, F_drag_total)
+            # print("Force:", F_srp_total, F_drag_total)
         if save_data:
             with open(filename, "wb") as file_:
                 pickle.dump(data_mesh, file_)

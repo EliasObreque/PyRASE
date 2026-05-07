@@ -113,15 +113,6 @@ def compute_ray_tracing_fast_optimized(mesh: pv.PolyData, r_source: np.ndarray,
     # Vectorized dot product (MUCH faster than loop)
     cos_th = np.einsum('ij,j->i', n, r_source)
 
-    # area projected
-    # n_proj = mesh.cell_normals
-    # Vectorized normalization with safe handling of zero/NaN norms
-    # norms_proj = np.linalg.norm(n_proj, axis=1, keepdims=True)
-    # norms_proj = np.where(norms_proj < 1e-12, 1.0, norms_proj)  # Avoid division by zero
-    # n_proj = n_proj / norms_proj
-    # a_fem = mesh.compute_cell_sizes(length=False, area=True, volume=False)['Area']
-    # a_fem = np.asarray(a_fem, dtype=np.float64)
-
     # === 8. Filter back-facing triangles (OPTIMIZED - vectorized) ===
     mask = cos_th < -1e-12
 
@@ -160,10 +151,32 @@ def compute_ray_tracing_fast_optimized(mesh: pv.PolyData, r_source: np.ndarray,
                                                                 max_gap_size=10,
                                                                 verbose=verbose)
 
-    Area_r = np.abs(px_area / res_prop['cos_th'])
-    area_aux = px_area / np.cos(89 * np.pi / 180)
-    # print(area_aux, 5 * px_area)
-    Area_r[Area_r > area_aux] = area_aux
+    cell_ids_f = res_prop['cell_ids']
+    cos_th_f = res_prop['cos_th']
+
+    # Real area of each cell in the mesh
+    cell_sizes = mesh.compute_cell_sizes(length=False, volume=False)
+    cell_area_all = np.asarray(cell_sizes['Area'], dtype=np.float64)
+
+    # Raw projected area per hit (unclamped)
+    raw_area = np.abs(px_area / cos_th_f)
+
+    # Per-cell: sum of raw areas attributed by all rays hitting that cell
+    unique_cells, inverse_idx = np.unique(cell_ids_f, return_inverse=True)
+    raw_sum_per_cell = np.zeros(len(unique_cells), dtype=np.float64)
+    np.add.at(raw_sum_per_cell, inverse_idx, raw_area)
+
+    # Real area of each unique cell
+    real_area_per_cell = cell_area_all[unique_cells]
+
+    # Scale factor: if rays over-attribute, scale down proportionally
+    scale = np.ones(len(unique_cells), dtype=np.float64)
+    over_mask = raw_sum_per_cell > real_area_per_cell
+    scale[over_mask] = real_area_per_cell[over_mask] / raw_sum_per_cell[over_mask]
+
+    # Apply per-hit: each hit gets its raw_area scaled by its cell's factor
+    Area_r = raw_area * scale[inverse_idx]
+
     res_prop['area_proj'] = Area_r
     return res_prop
 

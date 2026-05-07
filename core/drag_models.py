@@ -8,7 +8,7 @@ import os
 os.environ['ENABLE_IERS_LOAD'] = 'false'
 import numpy as np
 from scipy.special import erf
-from pyatmos import read_sw_nrlmsise00, nrlmsise00
+from pyatmos import read_sw_nrlmsise00, nrlmsise00, jb2008
 
 FILE_PATH = os.path.dirname(os.path.realpath(__file__))
 sw_file = os.path.join(FILE_PATH, './sw_data/SW-All.csv')
@@ -95,7 +95,7 @@ def compute_coefficients_schaaf(cos_th, v_mag, sigma_d, sigma_t, temp_inf, temp_
     # Schaaf and Chambre
     cos_th = np.abs(cos_th)
     vm = np.sqrt(2.0 * kB * temp_inf / m_particle)
-    s_ = v_mag / vm  # speed ratio (scalar)
+    s_ = 7#v_mag / vm  # speed ratio (scalar)
     # === Free-molecular drag model (vectorized) ===
     s_n = s_ * cos_th
     s_t = s_ * np.sqrt(np.maximum(0.0, 1.0 - cos_th ** 2))
