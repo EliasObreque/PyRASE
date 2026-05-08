@@ -215,9 +215,9 @@ def show_ray_tracing_fast(mesh, prop: dict, filename="3d_view.png", show_miss_ra
 
     plotter.show_grid()
     plotter.show_bounds(
-        xlabel='X [m]',
-        ylabel='Y [m]',
-        zlabel='Z [m]',
+        xtitle='X [m]',
+        ytitle='Y [m]',
+        ztitle='Z [m]',
         grid='back',
         location='outer',
         all_edges=True,

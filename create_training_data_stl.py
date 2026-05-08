@@ -19,14 +19,24 @@ from core.optimal_ray_tracing import compute_ray_tracing_fast_optimized
 # MESH
 reader = pv.get_reader("./models/GRACE-FO.stl")
 mesh = reader.read()
+mesh.triangulate()
 # mesh.rotate_y(90, inplace=True)
-MESH_SCALE = 1e-0 # m, km, mm, cm
+MESH_SCALE = 1e0 # m, km, mm, cm
 lx, ly, lz = mesh.bounds_size
+print(f"Mesh size: {lx:.2f} x {ly:.2f} x {lz:.2f} m")
 mesh.points *= MESH_SCALE
 pl = pv.Plotter()
 _ = pl.add_mesh(mesh, show_edges=True)
 _ = pl.show_grid()
+pl.add_axes()
 # pl.show()
+
+# thickness = 1# 0.1  # 1 cm,
+# mesh_box = pv.Box(bounds=(-0.5, 0.5, -0.5, 0.5, -thickness/2, thickness/2))
+# MESH_SCALE = 1e0
+# mesh_box = mesh_box.triangulate()
+# lx, ly, lz = mesh_box.bounds_size
+# mesh_box.points *= MESH_SCALE
 
 # picture
 res_x = 500
@@ -39,8 +49,8 @@ MANUL_VECTOR = True
 if MANUL_VECTOR is False:
     sphere_vectors = halton_sphere(N_SAMPLE)
 else:
-    target_angles, sphere_vectors = pitch_sweep(n_points=100, pitch_range_deg=5.0)
-    # target_angles, sphere_vectors = yaw_sweep(n_points=100, yaw_range_deg=180.0)
+    #target_angles, sphere_vectors = pitch_sweep(n_points=100, center_deg=00, pitch_range_deg=5.0)
+    target_angles, sphere_vectors = yaw_sweep(n_points=100, yaw_range_deg=180.0)
 
 
 OUT_FILENAME = f"./results/data/aqua_b_data_{res_y}_sample_{N_SAMPLE}"
@@ -55,8 +65,8 @@ sim_data = {
     "v_inf": v_inf,       # Orbital velocity at ~400 km altitude [m/s]
     "alt_km": alt_km,       # ISS altitude [km]
     "time_str": "2025-10-23T12:00:00",
-    "sigma_N": 0.93,       # Nearly complete accommodation $ Case baseline: σ_N = 0.93, σ_T = 0.93 (fully diffuse, comparable con Doornbos/Siemes)
-    "sigma_T": 0.93,       # High tangential accommodation Case refine: σ_N = 0.85, σ_T = 0.5 (realistic)
+    "sigma_N": 0.9,       # Nearly complete accommodation $ Case baseline: σ_N = 0.93, σ_T = 0.93 (fully diffuse, comparable con Doornbos/Siemes)
+    "sigma_T": 0.9,       # High tangential accommodation Case refine: σ_N = 0.85, σ_T = 0.5 (realistic)
     "T_wall": 400.0,       # Average spacecraft surface temp [K]
     "A_ref": A_ref,          # Reference area (e.g., cross-sectional) [m²]
     "lx": lx,
@@ -67,8 +77,8 @@ sim_data = {
 
 FORCE = True
 
-data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE,
-                             save_analytical=False, show_first=False, force_area=True,
+data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE, res_x=res_x, res_y=res_y,
+                             save_analytical=False, show_first=True, force_area=True,
                              up_ref=np.array([0.0, 1.0, 0.0]))
 
 if MANUL_VECTOR:
@@ -87,9 +97,9 @@ if MANUL_VECTOR:
         )
 
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    ax.plot(target_angles, ca_model, linewidth=2.0, label=r"$C_A$ (model)")
-    ax.plot(target_angles, cn_model, linewidth=2.0, label=r"$C_N$ (model)")
-    ax.plot(target_angles, cs_model, linewidth=2.0, label=r"$C_S$ (model)")
+    ax.plot(target_angles, ca_model, linewidth=2.0, label=r"$C_X$ (model)")
+    ax.plot(target_angles, cs_model, linewidth=2.0, label=r"$C_Y$ (model)")
+    ax.plot(target_angles, cn_model, linewidth=2.0, label=r"$C_Z$ (model)")
     ax.set_xlabel("Pitch angle (deg)")
     ax.set_ylabel(r"Drag coefficients $C_A$, $C_N$, $C_S$ (-)")
     ax.grid(True, alpha=0.3)
@@ -112,6 +122,8 @@ if MANUL_VECTOR:
 
     c_d_flow = np.array(data_mesh["Cd_model"]) * A_ref
     c_l_flow = np.array(data_mesh["Cl_model"]) * A_ref
+
+
     fig2, ax2 = plt.subplots(figsize=(8, 4.5))
     ax2.plot(target_angles, c_d_flow, linewidth=2.0,
              label=r"$C_D$ ($\parallel$ to $\mathbf{v}$)")
@@ -124,6 +136,31 @@ if MANUL_VECTOR:
     fig2.tight_layout()
     fig2.savefig(f"{OUT_FILENAME}_CD_CL_vs_pitch.png", dpi=300, bbox_inches="tight")
 
+    cd_wind = np.zeros(n)
+    cl_wind = np.zeros(n)
+
+    for i in range(n):
+        th = np.radians(target_angles[i])
+        c, s = np.cos(th), np.sin(th)
+        # Rx(-theta): inverse pitch rotation
+        Rx_inv = np.array([[1, 0, 0],
+                           [0, c, s],
+                           [0, -s, c]])
+        F_wind = Rx_inv @ F_drag[i]
+        cd_wind[i] = -F_wind[2] / (q_inf * a_ref)
+        cl_wind[i] = F_wind[1] / (q_inf * a_ref)
+
+    fig3, ax3 = plt.subplots(figsize=(8, 4.5))
+    ax3.plot(target_angles, cd_wind, linewidth=2.0,
+             label=r"$C_D$ (wind frame)")
+    ax3.plot(target_angles, cl_wind, linewidth=2.0,
+             label=r"$C_L$ (wind frame)")
+    ax3.set_xlabel("Pitch angle (deg)")
+    ax3.set_ylabel(r"$C_D$, $C_L$ (-)")
+    ax3.grid(True, alpha=0.3)
+    ax3.legend()
+    fig3.tight_layout()
+    fig3.savefig(f"{OUT_FILENAME}_CD_CL_wind_frame.png", dpi=300, bbox_inches="tight")
     plt.show()
 
 

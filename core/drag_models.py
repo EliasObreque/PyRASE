@@ -52,12 +52,18 @@ def get_atmospheric_condition(t: str, alt, lat=0.0, lon=0.0):
     # Calculate mean molecular mass (weighted by number density)
     m_mean = sum(n_densities[species] * M_species[species]
                  for species in n_densities.keys()) / n_total
+    # grac 100% O2
+    m_mean = M_species["O"]
     # Convert to kg/mol for gas constant calculation
     m_mean_kg = m_mean / 1000
     # Calculate specific gas constant for this altitude
     r_specific = 8314.46 / m_mean  # J/(kg·K)
 
     m_particle = m_mean_kg / NA  # kg
+
+    # grace
+    T = 1000  # GRACE
+
     return T, rho, m_particle, r_specific
 
 
@@ -95,7 +101,7 @@ def compute_coefficients_schaaf(cos_th, v_mag, sigma_d, sigma_t, temp_inf, temp_
     # Schaaf and Chambre
     cos_th = np.abs(cos_th)
     vm = np.sqrt(2.0 * kB * temp_inf / m_particle)
-    s_ = 7#v_mag / vm  # speed ratio (scalar)
+    s_ = 7#  v_mag / vm  # speed ratio (scalar)
     # === Free-molecular drag model (vectorized) ===
     s_n = s_ * cos_th
     s_t = s_ * np.sqrt(np.maximum(0.0, 1.0 - cos_th ** 2))

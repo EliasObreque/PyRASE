@@ -72,7 +72,7 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
         
         T_inf, rho, m_particle, r_specific = get_atmospheric_condition(time_str,
                                                                        alt_km)
-    
+
         P_SRP = 4.56e-6
         q_inf = 0.5 * rho * v_inf ** 2 
         
@@ -100,8 +100,8 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
             F_drag_total, T_drag_total, F_srp_total, T_srp_total = compute_ray_perturbation_step(res_prop, sim_data)
 
             C_A = F_drag_total[0] / (q_inf * A_ref)
-            C_N = F_drag_total[2] / (q_inf * A_ref)
             C_S = F_drag_total[1] / (q_inf * A_ref)
+            C_N = F_drag_total[2] / (q_inf * A_ref)
 
             # Wind-axis CD / CL: single velocity direction r_inout (shape (3,)), not a batch
             r_vec = np.asarray(r_inout, dtype=float).reshape(3)
@@ -115,29 +115,30 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
             f_perp_vec = Fd - f_parallel * v_hat
             c_d_flow = f_parallel / (q_inf * A_ref)
 
-            side = np.cross(v_hat, up_ref)
-            side_mag = np.linalg.norm(side)
-            if side_mag < 1e-10:
-                # v_hat nearly parallel to up_ref, fallback to Z axis
-                fallback = np.array([0.0, 0.0, 1.0])
-                side = np.cross(v_hat, fallback)
-                side_mag = np.linalg.norm(side)
-                if side_mag < 1e-10:
-                    # v_hat also parallel to Z, use X
-                    side = np.cross(v_hat, np.array([1.0, 0.0, 0.0]))
-                    side_mag = np.linalg.norm(side)
+            # side = np.cross(v_hat, up_ref)
+            # side_mag = np.linalg.norm(side)
+            # if side_mag < 1e-10:
+            #     # v_hat nearly parallel to up_ref, fallback to Z axis
+            #     fallback = np.array([0.0, 0.0, 1.0])
+            #     side = np.cross(v_hat, fallback)
+            #     side_mag = np.linalg.norm(side)
+            #     if side_mag < 1e-10:
+            #         # v_hat also parallel to Z, use X
+            #         side = np.cross(v_hat, np.array([1.0, 0.0, 0.0]))
+            #         side_mag = np.linalg.norm(side)
+            #
+            # side_hat = side / side_mag
+            #
+            # # Lift direction: completes right-handed triad
+            # lift_hat = np.cross(side_hat, v_hat)
+            #
+            # norm_l = np.linalg.norm(lift_hat)
+            # if norm_l > 1e-15:
+            #     lift_hat = lift_hat / norm_l
+            # else:
+            #     lift_hat = np.zeros(3)
+            c_l_flow = np.dot(f_perp_vec, up_ref) / (q_inf * A_ref)
 
-            side_hat = side / side_mag
-
-            # Lift direction: completes right-handed triad
-            lift_hat = np.cross(side_hat, v_hat)
-
-            norm_l = np.linalg.norm(lift_hat)
-            if norm_l > 1e-15:
-                lift_hat = lift_hat / norm_l
-            else:
-                lift_hat = np.zeros(3)
-            c_l_flow = np.dot(f_perp_vec, lift_hat) / (q_inf * A_ref)
             # ERROR
             if save_analytical:
                 ca, cs, cn, _ = compute_analytical_prism_coefficients(

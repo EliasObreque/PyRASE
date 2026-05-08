@@ -301,12 +301,12 @@ def compare_all_methods(n_points=200):
 import numpy as np
 
 
-def pitch_sweep(n_points=61, pitch_range_deg=15.0):
+def pitch_sweep(n_points=61, center_deg=0.0, pitch_range_deg=15.0):
     """Sweep pitch (rotation around X) with yaw=0.
     Flow nominal direction: [0, 0, -1] (along -Z).
     Pitch rotates in Y-Z plane.
     """
-    angles = np.linspace(-pitch_range_deg, pitch_range_deg, n_points)
+    angles = np.linspace(-pitch_range_deg, pitch_range_deg, n_points) + center_deg
     vectors = np.zeros((n_points, 3))
     for i, deg in enumerate(angles):
         rad = np.radians(deg)
