@@ -21,7 +21,7 @@ reader = pv.get_reader("./models/GRACE-FO.stl")
 mesh = reader.read()
 mesh.triangulate()
 # mesh.rotate_y(90, inplace=True)
-MESH_SCALE = 1e0 # m, km, mm, cm
+MESH_SCALE = 1e-0 # m, km, mm, cm
 lx, ly, lz = mesh.bounds_size
 print(f"Mesh size: {lx:.2f} x {ly:.2f} x {lz:.2f} m")
 mesh.points *= MESH_SCALE
@@ -49,13 +49,13 @@ MANUL_VECTOR = True
 if MANUL_VECTOR is False:
     sphere_vectors = halton_sphere(N_SAMPLE)
 else:
-    #target_angles, sphere_vectors = pitch_sweep(n_points=100, center_deg=00, pitch_range_deg=5.0)
-    target_angles, sphere_vectors = yaw_sweep(n_points=100, yaw_range_deg=180.0)
+    target_angles, sphere_vectors = pitch_sweep(n_points=100, center_deg=00, pitch_range_deg=90.0)
+    # target_angles, sphere_vectors = yaw_sweep(n_points=100, yaw_range_deg=180.0)
 
 
 OUT_FILENAME = f"./results/data/aqua_b_data_{res_y}_sample_{N_SAMPLE}"
 
-A_ref = 1. #(lx*ly + ly*lz + lz*lz) / 3
+A_ref = 1.0 #(lx*ly + ly*lz + lz*lz) / 3
 data_mesh = {}
 alt_km = 490.0
 v_inf =  np.sqrt(398600.4 / (6371 + alt_km)) * 1000.0
@@ -65,8 +65,8 @@ sim_data = {
     "v_inf": v_inf,       # Orbital velocity at ~400 km altitude [m/s]
     "alt_km": alt_km,       # ISS altitude [km]
     "time_str": "2025-10-23T12:00:00",
-    "sigma_N": 0.9,       # Nearly complete accommodation $ Case baseline: σ_N = 0.93, σ_T = 0.93 (fully diffuse, comparable con Doornbos/Siemes)
-    "sigma_T": 0.9,       # High tangential accommodation Case refine: σ_N = 0.85, σ_T = 0.5 (realistic)
+    "sigma_N":1,       # Nearly complete accommodation $ Case baseline: σ_N = 0.93, σ_T = 0.93 (fully diffuse, comparable con Doornbos/Siemes)
+    "sigma_T":1,       # High tangential accommodation Case refine: σ_N = 0.85, σ_T = 0.5 (realistic)
     "T_wall": 400.0,       # Average spacecraft surface temp [K]
     "A_ref": A_ref,          # Reference area (e.g., cross-sectional) [m²]
     "lx": lx,
@@ -78,7 +78,7 @@ sim_data = {
 FORCE = True
 
 data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE, res_x=res_x, res_y=res_y,
-                             save_analytical=False, show_first=True, force_area=True,
+                             save_analytical=False, show_first=False, force_area=True,
                              up_ref=np.array([0.0, 1.0, 0.0]))
 
 if MANUL_VECTOR:

@@ -15,7 +15,8 @@ import os
 from core.monitor import show_ray_tracing_fast
 from core.optimal_ray_tracing import compute_ray_tracing_fast_optimized
 from core.drag_models import (compute_fmf_drag_model, compute_analytical_prism_coefficients,
-                              compute_coefficients_schaaf, get_atmospheric_condition, get_sphere_drag_coefficient)
+                              compute_coefficients_schaaf, get_atmospheric_condition, get_sphere_drag_coefficient,
+                              get_tangential_vector)
 from core.srp_models import compute_srp_lambert_model
 kB = 1.3806488e-23 # J/K
 
@@ -23,7 +24,7 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
                      filename: str, force: bool,
                      res_x:int = 500, res_y:int = 500, save_analytical=False, show_first=True,
                      save_data=True, reference_geometry="Sphere", force_area=False,
-                     up_ref=np.array([0.0, 0.0, 1.0])):
+                     up_ref=np.array([0.0, 0.0, 1.0]), use_cell_based_drag=True):
     
     data_mesh = {"r_": [],
                  #"mesh_results": [],
@@ -97,7 +98,10 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
                 print(f"Area: {np.sum(res_prop.get('area_proj', A_ref))}")
                 show_first = False
 
-            F_drag_total, T_drag_total, F_srp_total, T_srp_total = compute_ray_perturbation_step(res_prop, sim_data)
+            if use_cell_based_drag:
+                F_drag_total, T_drag_total, F_srp_total, T_srp_total = compute_ray_perturbation_step_v2(mesh, res_prop, sim_data)
+            else:
+                F_drag_total, T_drag_total, F_srp_total, T_srp_total = compute_ray_perturbation_step(res_prop, sim_data)
 
             C_A = F_drag_total[0] / (q_inf * A_ref)
             C_S = F_drag_total[1] / (q_inf * A_ref)
@@ -115,28 +119,6 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
             f_perp_vec = Fd - f_parallel * v_hat
             c_d_flow = f_parallel / (q_inf * A_ref)
 
-            # side = np.cross(v_hat, up_ref)
-            # side_mag = np.linalg.norm(side)
-            # if side_mag < 1e-10:
-            #     # v_hat nearly parallel to up_ref, fallback to Z axis
-            #     fallback = np.array([0.0, 0.0, 1.0])
-            #     side = np.cross(v_hat, fallback)
-            #     side_mag = np.linalg.norm(side)
-            #     if side_mag < 1e-10:
-            #         # v_hat also parallel to Z, use X
-            #         side = np.cross(v_hat, np.array([1.0, 0.0, 0.0]))
-            #         side_mag = np.linalg.norm(side)
-            #
-            # side_hat = side / side_mag
-            #
-            # # Lift direction: completes right-handed triad
-            # lift_hat = np.cross(side_hat, v_hat)
-            #
-            # norm_l = np.linalg.norm(lift_hat)
-            # if norm_l > 1e-15:
-            #     lift_hat = lift_hat / norm_l
-            # else:
-            #     lift_hat = np.zeros(3)
             c_l_flow = np.dot(f_perp_vec, up_ref) / (q_inf * A_ref)
 
             # ERROR
@@ -239,6 +221,99 @@ def compute_ray_perturbation_step(res_prop, sim_data):
     F_drag_total, T_drag_total, F_d, T_d = compute_fmf_drag_model(q_inf, ray_dir, normal_cell,
                                                                   hits, Area_r, cn, ct)
 
+    F_srp_total, T_srp_total, F_s, T_s = compute_srp_lambert_model(res_prop,
+                                                                   ray_dir,
+                                                                   np.zeros(3),
+                                                                   diffuse,
+                                                                   spec,
+                                                                   P_SRP)
+
+    return F_drag_total, T_drag_total, F_srp_total, T_srp_total
+
+
+def compute_drag_cell_based(mesh, res_prop, sim_data, com_m=np.zeros(3)):
+    """
+    Cell-based free-molecular drag using real mesh cell areas.
+
+    Ray-tracing is used only to determine which cells are visible (not occluded).
+    The drag force on each visible cell uses the true mesh cell area instead of the
+    pixel-projected area (px_area / cos_theta), avoiding the grazing-angle singularity.
+    """
+    # DRAG
+    v_inf = sim_data["v_inf"]
+    alt_km = sim_data["alt_km"]
+    time_str = sim_data["time_str"]
+    sigma_N = sim_data["sigma_N"]
+    sigma_T = sim_data["sigma_T"]
+    T_wall = sim_data["T_wall"]
+
+    ray_dir = res_prop['r_source']
+
+    # 1. Unique visible cell IDs, discarding gap-filled pixels (-1)
+    cell_ids = np.asarray(res_prop['cell_ids'])
+    unique_cell_ids = np.unique(cell_ids)
+    unique_cell_ids = unique_cell_ids[unique_cell_ids != -1]
+
+    # 2. Real cell areas
+    cell_area = np.asarray(
+        mesh.compute_cell_sizes(length=False, volume=False)['Area']
+    )[unique_cell_ids]
+
+    # 3. Cell normals (normalized)
+    cell_normals = np.asarray(mesh.cell_normals)[unique_cell_ids]
+    norms = np.linalg.norm(cell_normals, axis=1, keepdims=True)
+    norms = np.where(norms < 1e-12, 1.0, norms)
+    cell_normals = cell_normals / norms
+
+    # 4. Cell centers (for torque lever arm)
+    cell_centers = mesh.cell_centers().points[unique_cell_ids]
+
+    # 5. cos(theta): keep only cells facing the flow (cos_theta < 0)
+    cos_theta = np.einsum('ij,j->i', cell_normals, ray_dir)
+    facing = cos_theta < 0.0
+
+    cell_area = cell_area[facing]
+    cell_normals = cell_normals[facing]
+    cell_centers = cell_centers[facing]
+    cos_theta = cos_theta[facing]
+
+    # Atmospheric conditions / dynamic pressure
+    T_inf, rho, m_particle, r_specific = get_atmospheric_condition(time_str, alt_km)
+    q_inf = 0.5 * rho * v_inf ** 2
+
+    # 6. Schaaf coefficients per cell
+    cn, ct = compute_coefficients_schaaf(cos_theta, v_inf, sigma_N, sigma_T,
+                                         T_inf, T_wall, m_particle)
+
+    # 7. Tangent vectors (broadcast ray_dir to (N_cells, 3))
+    ray_dir_b = np.broadcast_to(np.asarray(ray_dir, dtype=np.float64),
+                                cell_normals.shape)
+    t_hat = get_tangential_vector(ray_dir_b, cell_normals)
+
+    # 8. Force per cell
+    F_d = q_inf * cell_area[:, None] * (cn[:, None] * (-cell_normals) + ct[:, None] * t_hat)
+
+    # 9. Torque per cell
+    T_d = np.cross(cell_centers - com_m, F_d)
+
+    # 10. Sums
+    F_drag_total = F_d.sum(axis=0)
+    T_drag_total = T_d.sum(axis=0)
+    return F_drag_total, T_drag_total, F_d, T_d
+
+
+def compute_ray_perturbation_step_v2(mesh, res_prop, sim_data):
+    # SRP
+    spec = sim_data["spec_srp"]
+    diffuse = sim_data["diffuse_srp"]
+
+    ray_dir = res_prop['r_source']
+    P_SRP = 4.56e-6
+
+    # Drag: cell-based (real mesh cell areas)
+    F_drag_total, T_drag_total, F_d, T_d = compute_drag_cell_based(mesh, res_prop, sim_data)
+
+    # SRP: unchanged pixel-based Lambert model
     F_srp_total, T_srp_total, F_s, T_s = compute_srp_lambert_model(res_prop,
                                                                    ray_dir,
                                                                    np.zeros(3),
