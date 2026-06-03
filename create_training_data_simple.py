@@ -16,15 +16,15 @@ from core.sphere_points_test import halton_sphere, rotation_matrix_from_vectors
 from core.monitor import show_ray_tracing_fast, plot_sphere_distribution
 from core.compute_perturbation_data import compute_ann_data
 
+from models.satellite_geometries import get_sat
+
 # Sphere samples
 N_SAMPLE = 10000
 sphere_vectors = halton_sphere(N_SAMPLE)
 
 # MESH
 
-mesh = pv.Cube(x_length=3, y_length=1, z_length=2)
-mesh = mesh.triangulate().clean()
-mesh = mesh.subdivide(1, subfilter='linear').clean()
+mesh, meta = get_sat("6u_deploy")
 
 MESH_SCALE = 1 # m, km, mm, cm
 
@@ -35,9 +35,9 @@ mesh.points *= MESH_SCALE
 #pl.show()
 
 
-lx, ly, lz = 3, 1, 2
+lx, ly, lz = meta['lx'], meta['ly'], meta['lz']
 res_x = res_y = 100
-A_ref = 2
+A_ref = meta['A_ref']
 
 OUT_FILENAME = f"./results/data/rect_prism_data_{res_y}_sample_{N_SAMPLE}"
 

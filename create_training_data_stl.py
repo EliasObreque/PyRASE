@@ -17,11 +17,11 @@ from core.optimal_ray_tracing import compute_ray_tracing_fast_optimized
 
 
 # MESH
-reader = pv.get_reader("./models/GRACE-FO.stl")
+reader = pv.get_reader("./models/ALIGN-6U.obj")
 mesh = reader.read()
 mesh.triangulate()
 # mesh.rotate_y(90, inplace=True)
-MESH_SCALE = 1e-0 # m, km, mm, cm
+MESH_SCALE = 1e-3 # m, km, mm, cm
 lx, ly, lz = mesh.bounds_size
 print(f"Mesh size: {lx:.2f} x {ly:.2f} x {lz:.2f} m")
 mesh.points *= MESH_SCALE
@@ -29,7 +29,7 @@ pl = pv.Plotter()
 _ = pl.add_mesh(mesh, show_edges=True)
 _ = pl.show_grid()
 pl.add_axes()
-# pl.show()
+pl.show()
 
 # thickness = 1# 0.1  # 1 cm,
 # mesh_box = pv.Box(bounds=(-0.5, 0.5, -0.5, 0.5, -thickness/2, thickness/2))
