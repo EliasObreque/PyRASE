@@ -78,7 +78,7 @@ sim_data = {
 FORCE = True
 
 data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE, res_x=res_x, res_y=res_y,
-                             save_analytical=False, show_first=False, force_area=True,
+                             save_analytical=False, show_first=True, force_area=True,
                              up_ref=np.array([0.0, 1.0, 0.0]))
 
 if MANUL_VECTOR:

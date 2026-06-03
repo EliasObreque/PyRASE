@@ -36,7 +36,7 @@ mesh.points *= MESH_SCALE
 
 
 lx, ly, lz = 3, 1, 2
-res_x = res_y = 1000
+res_x = res_y = 100
 A_ref = 2
 
 OUT_FILENAME = f"./results/data/rect_prism_data_{res_y}_sample_{N_SAMPLE}"
@@ -48,7 +48,7 @@ sim_data = {
     "diffuse_srp": 0.6,        # 60% diffuse
     "v_inf": 7800.0,       # Orbital velocity at ~400 km altitude [m/s]
     "alt_km": 400.0,       # ISS altitude [km]
-    "time_str": "2025-10-23T12:00:000",
+    "time_str": "2025-10-23T12:00:00",
     "sigma_N": 0.8,       # Nearly complete accommodation
     "sigma_T": 0.5,       # High tangential accommodation
     "T_wall": 300.0,       # Average spacecraft surface temp [K]
@@ -58,8 +58,8 @@ sim_data = {
     "lz": lz
 }
 
-data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE,
-                             save_analytical=True, reference_geometry="Rectangular")
+data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE, show_first=True,
+                             res_x=res_x, res_y=res_y, save_analytical=True, reference_geometry="Rectangular")
 
 #%%
 fig, axes = plt.subplots(1, 3, figsize=(10, 4))

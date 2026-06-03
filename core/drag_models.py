@@ -101,7 +101,7 @@ def compute_coefficients_schaaf(cos_th, v_mag, sigma_d, sigma_t, temp_inf, temp_
     # Schaaf and Chambre
     cos_th = np.abs(cos_th)
     vm = np.sqrt(2.0 * kB * temp_inf / m_particle)
-    s_ = 7#  v_mag / vm  # speed ratio (scalar)
+    s_ = v_mag / vm  # speed ratio (scalar)
     # === Free-molecular drag model (vectorized) ===
     s_n = s_ * cos_th
     s_t = s_ * np.sqrt(np.maximum(0.0, 1.0 - cos_th ** 2))
@@ -192,7 +192,8 @@ def compute_analytical_prism_step(v_body, sim_data, params):
     q_inf = 0.5 * rho * v_mag ** 2
     return np.array([f_ca, f_cs, f_cn]) * q_inf
 
-def compute_analytical_prism_coefficients(lx, ly, lz, v_body, sigma_n, sigma_t,
+def compute_analytical_prism_coefficients(lx: float, ly: float, lz: float, v_body: np.ndarray,
+                                          sigma_n, sigma_t,
                                           temp_inf, temp_wall, m_particle,
                                           A_ref=None):
     """Analytical solution for rectangular prism"""

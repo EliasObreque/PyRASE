@@ -20,11 +20,68 @@ from core.drag_models import (compute_fmf_drag_model, compute_analytical_prism_c
 from core.srp_models import compute_srp_lambert_model
 kB = 1.3806488e-23 # J/K
 
+
+def ensure_mesh_resolution(mesh, res_x, res_y):
+    """
+    Ensure all mesh cells are smaller than the ray-tracing pixel area.
+
+    Selectively subdivides only the cells that exceed the pixel-area threshold so
+    that regions already fine enough are not needlessly refined (which would create
+    millions of unnecessary cells with uniform subdivision).
+    """
+    # 1. Pixel area, matching compute_ray_tracing_fast_optimized
+    xmin, xmax, ymin, ymax, zmin, zmax = mesh.bounds
+    max_extent = np.sqrt(
+        (xmax - xmin) ** 2 + (ymax - ymin) ** 2 + (zmax - zmin) ** 2
+    )
+    plane_size = max_extent * 1.1
+    pixel_width = plane_size / (res_x - 1)
+    pixel_height = plane_size / (res_y - 1)
+    px_area = pixel_width * pixel_height
+
+    # 2. Current cell areas
+    cell_areas = mesh.compute_cell_sizes(length=False, volume=False)['Area']
+    max_cell_area = np.asarray(cell_areas).max()
+
+    # 3. Selective subdivision loop
+    n_iter = 0
+    if max_cell_area > 2 * px_area:
+        max_iterations = 5
+        while n_iter < max_iterations:
+            too_large = np.asarray(cell_areas) > 2 * px_area
+            if not too_large.any():
+                break
+
+            large_mesh = mesh.extract_cells(np.where(too_large)[0]).extract_surface()
+            small_mesh = mesh.extract_cells(np.where(~too_large)[0]).extract_surface()
+
+            large_mesh = large_mesh.subdivide(1, subfilter='linear').clean()
+            mesh = (small_mesh + large_mesh).clean()
+
+            cell_areas = mesh.compute_cell_sizes(length=False, volume=False)['Area']
+            n_iter += 1
+
+    # 4. Recompute normals on the final mesh
+    mesh = mesh.compute_normals(cell_normals=True, point_normals=False, inplace=False)
+
+    # 5. Report
+    final_max_cell_area = np.asarray(
+        mesh.compute_cell_sizes(length=False, volume=False)['Area']
+    ).max()
+    print(f"ensure_mesh_resolution: {n_iter} subdivision iteration(s) applied")
+    print(f"ensure_mesh_resolution: final cell count = {mesh.n_cells}")
+    print(f"ensure_mesh_resolution: final max cell area = {final_max_cell_area:.6e} "
+          f"vs pixel area threshold = {px_area:.6e}")
+
+    # 6. Return processed mesh
+    return mesh
+
+
 def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
                      filename: str, force: bool,
                      res_x:int = 500, res_y:int = 500, save_analytical=False, show_first=True,
                      save_data=True, reference_geometry="Sphere", force_area=False,
-                     up_ref=np.array([0.0, 0.0, 1.0]), use_cell_based_drag=True):
+                     up_ref=np.array([0.0, 0.0, 1.0]), use_cell_based_drag=False):
     
     data_mesh = {"r_": [],
                  #"mesh_results": [],
@@ -87,7 +144,10 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
         Cr = 1 + spec + 2*diffuse/3
         vm = np.sqrt(2.0 * kB * T_inf / m_particle)
         N_SAMPLE = len(sphere_vectors)
-        
+
+        if use_cell_based_drag:
+            mesh = ensure_mesh_resolution(mesh, res_x, res_y)
+
         for r_inout in tqdm(sphere_vectors, "Computation of perturbation", N_SAMPLE):
             res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=0)
             if not force_area:
@@ -200,7 +260,7 @@ def compute_ray_perturbation_step(res_prop, sim_data):
     time_str = sim_data["time_str"]
     sigma_N = sim_data["sigma_N"]
     sigma_T = sim_data["sigma_T"]
-    # T_inf   = sim_data["T_inf"]
+    T_inf_user   = sim_data.get('T_inf', None)
     T_wall = sim_data["T_wall"]
 
     hits = res_prop['hit_points']  # (N,3), m
@@ -212,7 +272,8 @@ def compute_ray_perturbation_step(res_prop, sim_data):
 
     # '2014-07-22 22:18:45'  # time(UTC)
     T_inf, rho, m_particle, r_specific = get_atmospheric_condition(time_str, alt_km)
-
+    if T_inf_user:
+        T_inf = T_inf_user
     P_SRP = 4.56e-6
     q_inf = 0.5 * rho * v_inf ** 2
 
@@ -246,11 +307,11 @@ def compute_drag_cell_based(mesh, res_prop, sim_data, com_m=np.zeros(3)):
     sigma_N = sim_data["sigma_N"]
     sigma_T = sim_data["sigma_T"]
     T_wall = sim_data["T_wall"]
-
+    T_inf_user = sim_data.get('T_inf', None)
     ray_dir = res_prop['r_source']
 
     # 1. Unique visible cell IDs, discarding gap-filled pixels (-1)
-    cell_ids = np.asarray(res_prop['cell_ids'])
+    cell_ids = np.asarray(res_prop['cell_ids']).astype(np.int64)
     unique_cell_ids = np.unique(cell_ids)
     unique_cell_ids = unique_cell_ids[unique_cell_ids != -1]
 
@@ -279,6 +340,8 @@ def compute_drag_cell_based(mesh, res_prop, sim_data, com_m=np.zeros(3)):
 
     # Atmospheric conditions / dynamic pressure
     T_inf, rho, m_particle, r_specific = get_atmospheric_condition(time_str, alt_km)
+    if T_inf_user:
+        T_inf = T_inf_user
     q_inf = 0.5 * rho * v_inf ** 2
 
     # 6. Schaaf coefficients per cell

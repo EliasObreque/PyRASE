@@ -13,15 +13,17 @@ from core.monitor import (show_ray_tracing_fast, show_local_coefficient_per_angl
                           show_error_local_coefficient_per_angle, show_torque_drag_per_angle,
                           plot_torque_heatmaps, show_force_drag_per_angle)
 from core.optimal_ray_tracing import compute_ray_tracing_fast_optimized
-from core.drag_models import compute_fmf_drag_model, compute_coefficients_schaaf, get_atmospheric_condition, get_tangential_vector
+from core.compute_perturbation_data import ensure_mesh_resolution, compute_drag_cell_based
+from core.drag_models import compute_coefficients_schaaf, get_atmospheric_condition
 
 v_inf = 7500
 T_wall = 300
 T_inf = 973
 
 t = '2015-01-19 00:00:00' # time(UTC)
+alt_km = 250
 
-_, rho, m_particle, r_specific = get_atmospheric_condition(t, 250)
+_, rho, m_particle, r_specific = get_atmospheric_condition(t, alt_km)
 q_inf = 0.5 * rho * v_inf ** 2
 
 sigma_list = [0, 0.25, 0.5, 0.75, 1.0]
@@ -58,47 +60,46 @@ for sigma in sigma_list:
     torque_sigma= []
     force_sigma = []
     Area_list = []
+
+    # New approach: cell-based drag reads the simulation parameters from sim_data.
+    # T_inf is passed explicitly so the ray-traced and analytical references stay
+    # consistent with the fixed free-stream temperature used in this validation.
+    sim_data = {
+        "v_inf": v_inf,
+        "alt_km": alt_km,
+        "time_str": t,
+        "sigma_N": sigma_N,
+        "sigma_T": sigma_T,
+        "T_wall": T_wall,
+        "T_inf": T_inf,
+    }
+
     for aoa in aoa_list:
         mesh = pv.Cube(x_length=0.0001, y_length=2, z_length=2)
         mesh = mesh.triangulate().clean()
-        mesh = mesh.subdivide(1, subfilter='linear').clean()
         mesh.rotate_y(aoa, inplace=True)
-        mesh = mesh.compute_normals(cell_normals=True, point_normals=False, inplace=False)
+        # New approach: refine the mesh so every cell is smaller than a ray-tracing
+        # pixel, enabling cell-based drag with the true cell areas.
+        mesh = ensure_mesh_resolution(mesh, res_x, res_y)
         rot_ = Rotation.from_euler('y', aoa, degrees=True)
         com_m = np.array(mesh.center)
         com_m = rot_.as_matrix() @ com_m
 
         t0 = time.time()
-        res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y)
+        res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=0)
         print("time ms:", (time.time() - t0) * 1000)
 
         # show_ray_tracing_fast(mesh, res_prop, filename="", show_mesh=True, save_3d=False)
 
-        # ============================================================================
-        # EXTRACT RAY TRACING RESULTS
-        # ============================================================================
-        hits = res_prop['hit_points']  # (N,3), m
-        ray_ids = res_prop['ray_ids']  # (N,)
-        cell_ids = res_prop['cell_ids']  # (N,)
-        px_w = res_prop['pixel_width']  # m
-        px_h = res_prop['pixel_height']  # m
-        ray_dir = r_inout
-        cos_th = res_prop['cos_th']  # cos(θ) where θ is angle between ray and normal
-        normal_cell = res_prop['cell_normal']  # (N,3)
-        # A_fem = res_prop['A_fem']
         Area_r = res_prop['area_proj']
-        A_fem_proj = res_prop['A_fem_proj']
-
         Area_list.append(Area_r.sum())
         print(f"Angle: {aoa}", Area_list[-1])
-        # area_ratio_correction = A_fem_proj / Area_r.sum()
-        # Area_r *= area_ratio_correction
 
-        cn, ct = compute_coefficients_schaaf(cos_th, v_inf, sigma_N, sigma_T, T_inf, T_wall, m_particle)
-
-        F_drag_total, T_drag_total, F_d, T_d = compute_fmf_drag_model(q_inf, ray_dir, normal_cell,
-                                                                      hits, Area_r, cn, ct,
-                                                                      com_m=com_m)
+        # New approach: cell-based free-molecular drag using real mesh cell areas
+        # (avoids the grazing-angle singularity of the pixel-projected area).
+        F_drag_total, T_drag_total, F_d, T_d = compute_drag_cell_based(
+            mesh, res_prop, sim_data, com_m=com_m
+        )
 
         # plot_torque_heatmaps(res_prop, T_d, f"results/torque_distribution_panel_{res_x}_{aoa}.png")
         torque_sigma.append(T_drag_total)
