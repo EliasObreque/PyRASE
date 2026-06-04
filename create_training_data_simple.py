@@ -29,9 +29,9 @@ mesh, meta = get_sat("6u_deploy")
 MESH_SCALE = 1e-3 # m, km, mm, cm
 
 mesh.points *= MESH_SCALE
-pl = pv.Plotter()
-_ = pl.add_mesh(mesh, show_edges=True)
-_ = pl.show_grid()
+# pl = pv.Plotter()
+# _ = pl.add_mesh(mesh, show_edges=True)
+# _ = pl.show_grid()
 # pl.show()
 
 
