@@ -19,27 +19,27 @@ from core.compute_perturbation_data import compute_ann_data
 from models.satellite_geometries import get_sat
 
 # Sphere samples
-N_SAMPLE = 10000
+N_SAMPLE = 20
 sphere_vectors = halton_sphere(N_SAMPLE)
 
 # MESH
 
 mesh, meta = get_sat("6u_deploy")
 
-MESH_SCALE = 1 # m, km, mm, cm
+MESH_SCALE = 1e-3 # m, km, mm, cm
 
 mesh.points *= MESH_SCALE
-#pl = pv.Plotter()
-#_ = pl.add_mesh(mesh, show_edges=True)
-#_ = pl.show_grid()
-#pl.show()
+pl = pv.Plotter()
+_ = pl.add_mesh(mesh, show_edges=True)
+_ = pl.show_grid()
+# pl.show()
 
 
 lx, ly, lz = meta['lx'], meta['ly'], meta['lz']
-res_x = res_y = 100
+res_x = res_y = 500
 A_ref = meta['A_ref']
 
-OUT_FILENAME = f"./results/data/rect_prism_data_{res_y}_sample_{N_SAMPLE}"
+OUT_FILENAME = f"./results/data/cubesat_6u_deploy_data_{res_y}_sample_{N_SAMPLE}"
 
 FORCE = True
 
@@ -58,8 +58,9 @@ sim_data = {
     "lz": lz
 }
 
-data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE, show_first=True,
-                             res_x=res_x, res_y=res_y, save_analytical=True, reference_geometry="Rectangular")
+data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE,
+                             show_first=False, res_x=res_x, res_y=res_y,
+                             save_analytical=False, reference_geometry="6U_CubeSat")
 
 #%%
 fig, axes = plt.subplots(1, 3, figsize=(10, 4))
@@ -98,7 +99,8 @@ for error_key, ax, color, title in errors:
 
 plt.tight_layout()
 fig.savefig(f"results/data/error_rect_prism_model_{res_y}_sample_{N_SAMPLE}.png",  dpi=300, bbox_inches='tight')
-plt.show()
+plt.close()
+# plt.show()
 
 #%%
 
@@ -116,7 +118,7 @@ columns_data = [
 ]
 
 plot_sphere_distribution(mesh, data_mesh, columns_data, 
-                         filename, show=True)
+                         filename, show=False)
 
 #%%
 
@@ -134,7 +136,7 @@ columns_data = [
 ]
 
 plot_sphere_distribution(mesh, data_mesh, columns_data, 
-                         filename, show=True)
+                         filename, show=False)
 
 
 print("Process finished...")

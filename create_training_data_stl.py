@@ -20,7 +20,7 @@ from core.optimal_ray_tracing import compute_ray_tracing_fast_optimized
 reader = pv.get_reader("./models/ALIGN-6U.obj")
 mesh = reader.read()
 mesh.triangulate()
-# mesh.rotate_y(90, inplace=True)
+mesh.rotate_y(180, inplace=True)
 MESH_SCALE = 1e-3 # m, km, mm, cm
 lx, ly, lz = mesh.bounds_size
 print(f"Mesh size: {lx:.2f} x {ly:.2f} x {lz:.2f} m")
@@ -49,7 +49,7 @@ MANUL_VECTOR = True
 if MANUL_VECTOR is False:
     sphere_vectors = halton_sphere(N_SAMPLE)
 else:
-    target_angles, sphere_vectors = pitch_sweep(n_points=100, center_deg=00, pitch_range_deg=90.0)
+    target_angles, sphere_vectors = pitch_sweep(n_points=500, center_deg=00, pitch_range_deg=180.0)
     # target_angles, sphere_vectors = yaw_sweep(n_points=100, yaw_range_deg=180.0)
 
 

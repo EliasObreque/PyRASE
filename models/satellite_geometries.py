@@ -32,7 +32,7 @@ def _build_rect_prism():
     return mesh, meta
 
 
-def _build_6u_deploy():
+def _build_6u_deploy_old():
     # Body: 2U(X) x 1U(Y) x 3U(Z) in mm
     body = pv.Box(bounds=(-100, 100, -50, 50, 0, 300))
     # Panel +Y: 2U x 3U x 3mm
@@ -60,6 +60,30 @@ def _build_6u_deploy():
         "ly": 700,
         "lz": 300,
         "A_ref": 200 * 300,  # front face, mm^2
+        "description": "CubeSat 6U with deployed solar panels (mm) (Old)",
+    }
+    return mesh, meta
+
+
+def _build_6u_deploy():
+    # Body: 2U(X) x 1U(Y) x 3U(Z) in mm
+    thick = 4
+    body = pv.Cube(center=(0, 0, 150), x_length=200, y_length=100, z_length=300)
+    panel_pos = pv.Cube(center=(0, 200, 300 - thick * 0.5), x_length=192, y_length=300, z_length=thick)
+    panel_neg = pv.Cube(center=(0, -200, 300 - thick * 0.5), x_length=192, y_length=300, z_length=thick)
+
+    mesh = (body.triangulate() + panel_pos.triangulate() + panel_neg.triangulate())
+    mesh = mesh.compute_normals(cell_normals=True, point_normals=False, inplace=False)
+
+    normals_z = mesh.cell_normals[:, 2]
+    print(f"Cells with normal_z > 0.9: {(normals_z > 0.9).sum()}")
+    print(f"Cells with normal_z < -0.9: {(normals_z < -0.9).sum()}")
+    print(f"Total cells: {mesh.n_cells}")
+    meta = {
+        "lx": 200,
+        "ly": 700,
+        "lz": 300,
+        "A_ref": 200 * 300,  # front face, mm^2
         "description": "CubeSat 6U with deployed solar panels (mm)",
     }
     return mesh, meta
@@ -67,6 +91,7 @@ def _build_6u_deploy():
 
 _REGISTRY = {
     "rect_prism": _build_rect_prism,
+    "6u_deploy_old": _build_6u_deploy_old,
     "6u_deploy": _build_6u_deploy,
 }
 
