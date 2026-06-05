@@ -319,7 +319,7 @@ def process_single_configuration(args):
                 train_single_config(config_dict, state, seed)
 
             # Per-seed output folder
-            seed_dir = os.path.join(out_dir, f"seed_{seed}", f"config_{config_id}")
+            seed_dir = os.path.join(out_dir, f"config_{config_id}", f"seed_{seed}")
             os.makedirs(seed_dir, exist_ok=True)
 
             save_config_info(seed_dir, config_dict, config_id)
@@ -469,7 +469,7 @@ def plot_best_config_curves(out_dir, best_id):
     """Overlay validation curves of the 5 seeds for the best config"""
     plt.figure(figsize=(8, 6))
     for seed in SEEDS:
-        path = os.path.join(out_dir, f"seed_{seed}", f"config_{best_id}", 'loss_history.csv')
+        path = os.path.join(out_dir, f"config_{best_id}", f"seed_{seed}", 'loss_history.csv')
         if not os.path.exists(path):
             continue
         h = pd.read_csv(path)
@@ -544,7 +544,7 @@ def process_state_results(results_df, state, out_dir):
     plot_best_config_boxplot(best, out_dir)
 
     # Test prediction scatter for best config / best seed
-    model_path = os.path.join(out_dir, f"seed_{best_seed}", f"config_{best_id}", 'model.pkl')
+    model_path = os.path.join(out_dir, f"config_{best_id}", f"seed_{best_seed}", 'model.pkl')
     loaded = load_ann_model(model_path, device=str(DEVICE))
     res_data = prepare_data_for_training(
         data_mesh, output_type=state, batch_size=int(best['batch']),
@@ -563,7 +563,7 @@ def process_state_results(results_df, state, out_dir):
         f.write("=" * 70 + "\n\n")
         f.write(f"Config ID: {best_id}\n")
         f.write(f"Best seed: {best_seed}\n")
-        f.write(f"Model: seed_{best_seed}/config_{best_id}/model.pkl\n\n")
+        f.write(f"Model: config_{best_id}/seed_{best_seed}/model.pkl\n\n")
         f.write("Hyperparameters:\n")
         f.write(f"  Activation: {best['activation']}\n")
         f.write(f"  Layers: {int(best['layers'])}\n")
