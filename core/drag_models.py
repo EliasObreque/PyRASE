@@ -15,7 +15,7 @@ from scipy.special import erf
 from pyatmos import read_sw_nrlmsise00, nrlmsise00, jb2008
 
 FILE_PATH = os.path.dirname(os.path.realpath(__file__))
-sw_file = os.path.join(FILE_PATH, './sw_data/SW-All.csv')
+sw_file = os.path.join(FILE_PATH, 'sw_data', 'SW-All.csv')
 # swfile = "/hpcfs/home/mndc5/ml-base-model-for-drag-and-srp/core/sw_data/SW-All.csv"
 
 # print(swfile, sw_file)
