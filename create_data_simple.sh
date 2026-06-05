@@ -14,6 +14,7 @@ module purge
 module load foss/2025a
 source .venv/bin/activate
 
+export ENABLE_IERS_LOAD=false
 export PYTHONUNBUFFERED=1
 export MPLBACKEND=Agg
 export PYVISTA_OFF_SCREEN=true
