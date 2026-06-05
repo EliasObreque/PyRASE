@@ -6,16 +6,20 @@ email: els.obrq@gmail.com
 
 import os
 os.environ['ENABLE_IERS_LOAD'] = 'false'
+from astropy.utils import iers
+iers.conf.auto_download = False          # no salir a la red
+iers.conf.auto_max_age = None            # no considerar los datos "viejos"
+
 import numpy as np
 from scipy.special import erf
 from pyatmos import read_sw_nrlmsise00, nrlmsise00, jb2008
 
 FILE_PATH = os.path.dirname(os.path.realpath(__file__))
 sw_file = os.path.join(FILE_PATH, './sw_data/SW-All.csv')
-swfile = "/hpcfs/home/mndc5/ml-base-model-for-drag-and-srp/core/sw_data/SW-All.csv"
+# swfile = "/hpcfs/home/mndc5/ml-base-model-for-drag-and-srp/core/sw_data/SW-All.csv"
 
-print(swfile, sw_file)
-swdata = read_sw_nrlmsise00(swfile)
+# print(swfile, sw_file)
+swdata = read_sw_nrlmsise00(sw_file)
 
 
 

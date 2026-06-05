@@ -1,0 +1,614 @@
+# -*- coding: utf-8 -*-
+"""
+Optimal ANN Hyperparameter Search with PARALLEL EXECUTION
+Created by: O Break
+Version: 4.0 - Multi-state loop, per-seed saving, seed statistics
+
+Loops over the four perturbation states (drag_f, drag_t, srp_f, srp_t).
+The data split is fixed (SPLIT_SEED); only the network initialization and
+batch order vary across SEEDS, isolating training stochasticity.
+"""
+
+import os
+import time
+import pickle
+import random
+import numpy as np
+import pandas as pd
+import torch
+from pathlib import Path
+from multiprocessing import Pool, cpu_count
+
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+import matplotlib as mpl
+from tqdm import tqdm
+
+from core.ann_tools_v2 import (
+    prepare_data_for_training,
+    MLP,
+    run_train_batch,
+    get_predictions_unscaled,
+    load_ann_model,
+)
+
+mpl.rcParams.update({
+    "font.family": "serif",
+    "font.serif": ["Times New Roman", "Times"],
+    "font.size": 18,
+    "axes.titlesize": 18,
+    "axes.labelsize": 18,
+    "xtick.labelsize": 18,
+    "ytick.labelsize": 18,
+    "legend.fontsize": 16,
+    "figure.titlesize": 18,
+    "mathtext.fontset": "stix",
+    "mathtext.rm": "Times New Roman",
+})
+
+# ==========================
+# CONFIGURATION
+# ==========================
+
+MAIN_FOLDER = "./results/data/"
+DATA_PATH = MAIN_FOLDER + "cubesat_6u_deploy_data_500_sample_20000"
+
+BASE_NAME_FILE = Path(DATA_PATH).stem
+
+# States to train, one full search each
+STATES = ['drag_f', 'drag_t', 'srp_f', 'srp_t']
+
+# Threshold for filtering near-zero values
+THRESHOLD_VALUE = None
+
+# ==========================
+# HYPERPARAMETER GRID
+# ==========================
+
+LAYERS_LIST = [3, 4, 5, 6, 7, 8]
+HIDDEN_LIST = [3, 4, 5, 6, 7, 8]
+ACT_LIST = ["tanh"]
+LR_LIST = [1e-2, 1e-3]
+BATCH_LIST = [64, 128]
+
+# Seeds vary initialization only; split is fixed
+SPLIT_SEED = 42
+SEEDS = [0, 1, 2, 3, 4]
+
+# Training parameters
+EPOCHS = 50
+PATIENCE = 10
+WEIGHT_DECAY = 1e-4
+
+# Parallelization settings
+N_WORKERS = max(1, int(cpu_count() - 4))
+
+# Device
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+# ==========================
+# LOAD DATA (GLOBAL, constant across states)
+# ==========================
+
+print("Loading data...")
+with open(DATA_PATH, "rb") as file_:
+    data_mesh = pickle.load(file_)
+print("Keys:", list(data_mesh.keys()))
+
+
+# ==========================
+# HELPER FUNCTIONS
+# ==========================
+
+def count_params(model):
+    """Count total trainable parameters in model"""
+    return sum(p.numel() for p in model.parameters())
+
+
+def save_config_info(config_dir, config_dict, config_id):
+    """Save configuration information to text file"""
+    info_path = os.path.join(config_dir, "config_info.txt")
+    with open(info_path, 'w') as f:
+        f.write("=" * 70 + "\n")
+        f.write(f"CONFIGURATION {config_id}\n")
+        f.write("=" * 70 + "\n\n")
+        f.write("Hyperparameters:\n")
+        f.write("-" * 70 + "\n")
+        for key, value in config_dict.items():
+            f.write(f"{key:20s}: {value}\n")
+        f.write("\n")
+    return info_path
+
+
+def export_model_for_esp32(model, scaler, filename, config, state):
+    """Export model to ESP32 C array format"""
+    in_dim = model.net[0].in_features
+    out_dim = model.net[-1].out_features
+    hidden = config['hidden']
+    layers = config['layers']
+    activation = config['activation']
+    total_params = sum(p.numel() for p in model.parameters())
+
+    with open(filename, 'w') as f:
+        f.write(f"// ANN Model for {state}\n")
+        f.write(f"// Generated: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        f.write("//" + "=" * 60 + "\n\n")
+
+        f.write("// MODEL ARCHITECTURE\n")
+        f.write(f"// Input dimension: {in_dim}\n")
+        f.write(f"// Output dimension: {out_dim}\n")
+        f.write(f"// Hidden layers: {layers}\n")
+        f.write(f"// Neurons per hidden layer: {hidden}\n")
+        f.write(f"// Activation function: {activation}\n")
+        f.write(f"// Total parameters: {total_params}\n\n")
+
+        layer_idx = 0
+        for name, param in model.named_parameters():
+            if 'weight' in name:
+                weights = param.data.cpu().numpy()
+                rows, cols = weights.shape
+                f.write(f"// Layer {layer_idx}: {name}\n")
+                f.write(f"// Shape: ({rows}, {cols})\n")
+                f.write(f"float W{layer_idx}[{rows}][{cols}] = {{\n")
+                for i in range(rows):
+                    f.write("  {")
+                    f.write(", ".join([f"{weights[i, j]:.8f}" for j in range(cols)]))
+                    f.write("}")
+                    if i < rows - 1:
+                        f.write(",")
+                    f.write("\n")
+                f.write("};\n\n")
+            elif 'bias' in name:
+                biases = param.data.cpu().numpy()
+                size = len(biases)
+                f.write(f"// Layer {layer_idx}: {name}\n")
+                f.write(f"// Shape: ({size},)\n")
+                f.write(f"float B{layer_idx}[{size}] = {{\n")
+                f.write("  ")
+                f.write(", ".join([f"{b:.8f}" for b in biases]))
+                f.write("\n};\n\n")
+                layer_idx += 1
+
+        f.write("\n// NORMALIZATION PARAMETERS\n")
+        if hasattr(scaler, 'data_min_'):
+            f.write("// Scaler type: MinMaxScaler\n\n")
+            f.write(f"float output_data_min[{out_dim}] = {{")
+            f.write(", ".join([f"{x:.8f}" for x in scaler.data_min_]))
+            f.write("};\n\n")
+            f.write(f"float output_data_max[{out_dim}] = {{")
+            f.write(", ".join([f"{x:.8f}" for x in scaler.data_max_]))
+            f.write("};\n\n")
+            f.write(f"float output_scale[{out_dim}] = {{")
+            f.write(", ".join([f"{x:.8f}" for x in scaler.scale_]))
+            f.write("};\n\n")
+            f.write(f"float output_min[{out_dim}] = {{")
+            f.write(", ".join([f"{x:.8f}" for x in scaler.min_]))
+            f.write("};\n\n")
+        f.write("// Usage: Implement forward pass with these weights\n")
+
+
+def save_training_curves(train_losses, val_losses, save_path):
+    """Save training curves plot for a single run"""
+    plt.figure(figsize=(8, 6))
+    plt.plot(train_losses, label='Training Loss', linewidth=2, alpha=0.8)
+    plt.plot(val_losses, label='Validation Loss', linewidth=2, alpha=0.8)
+    plt.xlabel('Epoch')
+    plt.ylabel('Loss')
+    plt.title('Training Progress', fontweight='bold')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.yscale('log')
+    plt.tight_layout()
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    plt.close()
+
+
+def compute_metrics(model, X, Y, scaler):
+    """Compute MSE, MAE, RMSE, R2 in original (unscaled) space"""
+    P, Yt, _ = get_predictions_unscaled(model, X, Y, scaler, device=DEVICE)
+    mse = float(np.mean((P - Yt) ** 2))
+    mae = float(np.mean(np.abs(P - Yt)))
+    rmse = float(np.sqrt(mse))
+    ss_res = np.sum((Yt - P) ** 2)
+    ss_tot = np.sum((Yt - np.mean(Yt, axis=0)) ** 2)
+    r2 = float(1 - (ss_res / ss_tot))
+    return {'mse': mse, 'mae': mae, 'rmse': rmse, 'r2': r2}
+
+
+def save_test_prediction_plot(model, tX, tY, scaler, state, save_path):
+    """Scatter of predicted vs true on the test set (best config / best seed)"""
+    P, Yt, _ = get_predictions_unscaled(model, tX, tY, scaler, device=DEVICE)
+    names = ['Fx', 'Fy', 'Fz'] if state.endswith('_f') else ['Tx', 'Ty', 'Tz']
+    n = P.shape[1]
+    fig, axes = plt.subplots(1, n, figsize=(min(10, 3.0 * n), 3.2))
+    if n == 1:
+        axes = [axes]
+    for i, (ax, nm) in enumerate(zip(axes, names)):
+        ax.scatter(Yt[:, i], P[:, i], alpha=0.5, s=20)
+        lo = min(Yt[:, i].min(), P[:, i].min())
+        hi = max(Yt[:, i].max(), P[:, i].max())
+        ax.plot([lo, hi], [lo, hi], 'r--', linewidth=2)
+        ss_res = np.sum((Yt[:, i] - P[:, i]) ** 2)
+        ss_tot = np.sum((Yt[:, i] - np.mean(Yt[:, i])) ** 2)
+        r2_i = 1 - (ss_res / ss_tot)
+        ax.set_xlabel(f'True {nm}')
+        ax.set_ylabel(f'Pred {nm}')
+        ax.set_title(f'{nm} (R2={r2_i:.4f})', fontweight='bold')
+        ax.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    plt.close()
+
+
+def train_single_config(config_dict, output_type, seed):
+    """Train a single configuration with a given seed (fixed split)"""
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    random.seed(seed)
+
+    # Split is fixed via SPLIT_SEED; only init/shuffle vary with `seed`
+    res_data = prepare_data_for_training(
+        data_mesh,
+        output_type=output_type,
+        batch_size=config_dict['batch'],
+        seed=SPLIT_SEED,
+        normalization='minmax',
+        threshold=THRESHOLD_VALUE
+    )
+    train_loader, val_loader, test_loader, vX, vY, tX, tY, scaler, col_out = res_data
+
+    in_dim = len(train_loader.dataset.tensors[0][0])
+    out_dim = len(train_loader.dataset.tensors[1][0])
+
+    model = MLP(
+        in_dim=in_dim,
+        out_dim=out_dim,
+        hidden=config_dict['hidden'],
+        layers=config_dict['layers'],
+        activation=config_dict['activation']
+    )
+
+    model, val_loss, train_losses, val_losses = run_train_batch(
+        model=model,
+        train_loader=train_loader,
+        val_loader=val_loader,
+        epochs=EPOCHS,
+        lr=config_dict['lr'],
+        weight_decay=WEIGHT_DECAY,
+        patience=PATIENCE,
+        device=DEVICE
+    )
+
+    train_X = train_loader.dataset.tensors[0]
+    train_Y = train_loader.dataset.tensors[1]
+
+    return model, val_loss, train_losses, val_losses, train_X, train_Y, vX, vY, tX, tY, scaler
+
+
+# ==========================
+# PARALLEL WORKER
+# ==========================
+
+def process_single_configuration(args):
+    """
+    Process one configuration across all seeds.
+    State and out_dir travel in args (robust under spawn/Windows).
+    Saves the best model of EACH seed; aggregates test metrics over seeds.
+    """
+    config_id, act, layers, hidden, lr, batch, params, state, out_dir = args
+
+    try:
+        config_dict = {
+            'activation': act,
+            'layers': layers,
+            'hidden': hidden,
+            'lr': lr,
+            'batch': batch,
+            'parameters': params
+        }
+
+        seed_val_losses = []
+        seed_test_r2 = []
+        seed_test_rmse = []
+        seed_test_mae = []
+
+        for seed in SEEDS:
+            (model, val_loss, train_losses, val_losses,
+             train_X, train_Y, vX, vY, tX, tY, scaler) = \
+                train_single_config(config_dict, state, seed)
+
+            # Per-seed output folder
+            seed_dir = os.path.join(out_dir, f"seed_{seed}", f"config_{config_id}")
+            os.makedirs(seed_dir, exist_ok=True)
+
+            save_config_info(seed_dir, config_dict, config_id)
+
+            # Test metrics for this seed (best weights already loaded by run_train_batch)
+            test_metrics = compute_metrics(model, tX, tY, scaler)
+            seed_val_losses.append(float(val_loss))
+            seed_test_r2.append(test_metrics['r2'])
+            seed_test_rmse.append(test_metrics['rmse'])
+            seed_test_mae.append(test_metrics['mae'])
+
+            # Save the best model of this seed
+            checkpoint = {
+                'model_state_dict': model.state_dict(),
+                'model_architecture': config_dict,
+                'scaler': scaler,
+                'test_metrics': test_metrics,
+                'val_loss': float(val_loss),
+                'seed': seed,
+                'state': state,
+                'timestamp': time.strftime('%Y-%m-%d %H:%M:%S')
+            }
+            with open(os.path.join(seed_dir, 'model.pkl'), 'wb') as f:
+                pickle.dump(checkpoint, f)
+
+            export_model_for_esp32(
+                model, scaler, os.path.join(seed_dir, 'model_esp32.txt'),
+                config_dict, state
+            )
+
+            save_training_curves(
+                train_losses, val_losses,
+                os.path.join(seed_dir, 'training_curves.png')
+            )
+
+            # Loss history for later overlay plots
+            n_ep = len(train_losses)
+            pd.DataFrame({
+                'epoch': np.arange(1, n_ep + 1),
+                'train_loss': train_losses,
+                'val_loss': val_losses
+            }).to_csv(os.path.join(seed_dir, 'loss_history.csv'), index=False)
+
+        best_seed_idx = int(np.argmin(seed_val_losses))
+
+        result_summary = {
+            'config_id': config_id,
+            'activation': act,
+            'layers': layers,
+            'hidden': hidden,
+            'lr': lr,
+            'batch': batch,
+            'parameters': params,
+            'val_loss_mean': float(np.mean(seed_val_losses)),
+            'val_loss_std': float(np.std(seed_val_losses)),
+            'test_r2_mean': float(np.mean(seed_test_r2)),
+            'test_r2_std': float(np.std(seed_test_r2)),
+            'test_rmse_mean': float(np.mean(seed_test_rmse)),
+            'test_rmse_std': float(np.std(seed_test_rmse)),
+            'test_mae_mean': float(np.mean(seed_test_mae)),
+            'test_mae_std': float(np.std(seed_test_mae)),
+            'best_seed': SEEDS[best_seed_idx],
+            # Raw per-seed lists (used for stats / boxplots, dropped before CSV)
+            'seed_val_losses': seed_val_losses,
+            'seed_test_r2': seed_test_r2,
+            'seed_test_rmse': seed_test_rmse,
+            'seed_test_mae': seed_test_mae,
+        }
+        return result_summary
+
+    except Exception as e:
+        print(f"ERROR in Config {config_id} ({state}): {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return None
+
+
+def run_comprehensive_search_parallel(state, out_dir):
+    """Run the hyperparameter search for one state, in parallel"""
+    print("\n" + "=" * 70)
+    print(f"PARALLEL HYPERPARAMETER SEARCH - {state}")
+    print(f"Output: {out_dir} | Workers: {N_WORKERS}")
+    print("=" * 70)
+
+    configs_to_run = []
+    config_id = 1
+    for act in ACT_LIST:
+        for layers in LAYERS_LIST:
+            for hidden in HIDDEN_LIST:
+                for lr in LR_LIST:
+                    for batch in BATCH_LIST:
+                        in_dim, out_dim = 3, 3
+                        params = (in_dim * hidden + hidden) + \
+                                 max(0, layers - 1) * (hidden * hidden + hidden) + \
+                                 (hidden * out_dim + out_dim)
+                        configs_to_run.append(
+                            (config_id, act, layers, hidden, lr, batch, params, state, out_dir)
+                        )
+                        config_id += 1
+
+    total_configs = len(configs_to_run)
+    print(f"Configs: {total_configs} | Seeds each: {len(SEEDS)} | "
+          f"Total runs: {total_configs * len(SEEDS)}")
+
+    with Pool(processes=N_WORKERS) as pool:
+        results = list(tqdm(
+            pool.imap(process_single_configuration, configs_to_run),
+            total=total_configs, desc=f"Training {state}", unit="config"
+        ))
+
+    all_results = [r for r in results if r is not None]
+    if len(all_results) < total_configs:
+        print(f"WARNING: {total_configs - len(all_results)} configurations failed")
+
+    return pd.DataFrame(all_results)
+
+
+# ==========================
+# STATE-LEVEL POST-PROCESSING
+# ==========================
+
+def plot_parameters_vs_loss(results_df, out_dir, best_id):
+    """Parameters vs validation loss, showing all seeds"""
+    plt.figure(figsize=(8, 6))
+    for _, row in results_df.iterrows():
+        p = row['parameters']
+        for v in row['seed_val_losses']:
+            plt.scatter(p, v, color='steelblue', alpha=0.25, s=18)
+    plt.scatter(results_df['parameters'], results_df['val_loss_mean'],
+                color='black', s=40, marker='o', label='Seed mean')
+    best = results_df[results_df['config_id'] == best_id].iloc[0]
+    plt.scatter([best['parameters']], [best['val_loss_mean']],
+                color='red', s=220, marker='*', zorder=5,
+                label=f"Best (config {best_id})")
+    plt.xlabel('Number of Parameters')
+    plt.ylabel('Validation Loss')
+    plt.title('Model Complexity vs Performance', fontweight='bold')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(os.path.join(out_dir, 'parameters_vs_loss.png'),
+                dpi=300, bbox_inches='tight')
+    plt.close()
+
+
+def plot_best_config_curves(out_dir, best_id):
+    """Overlay validation curves of the 5 seeds for the best config"""
+    plt.figure(figsize=(8, 6))
+    for seed in SEEDS:
+        path = os.path.join(out_dir, f"seed_{seed}", f"config_{best_id}", 'loss_history.csv')
+        if not os.path.exists(path):
+            continue
+        h = pd.read_csv(path)
+        plt.plot(h['epoch'], h['val_loss'], linewidth=1.8, alpha=0.85,
+                 label=f'Seed {seed}')
+    plt.xlabel('Epoch')
+    plt.ylabel('Validation Loss')
+    plt.title(f'Best Config {best_id} - Seed Curves', fontweight='bold')
+    plt.yscale('log')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(os.path.join(out_dir, 'best_config_training_curves.png'),
+                dpi=300, bbox_inches='tight')
+    plt.close()
+
+
+def plot_best_config_boxplot(best_row, out_dir):
+    """Boxplot of test R2 and RMSE across seeds for the best config"""
+    fig, axes = plt.subplots(1, 2, figsize=(8, 4))
+    axes[0].boxplot(best_row['seed_test_r2'], tick_labels=['R2'])
+    axes[0].scatter(np.ones(len(best_row['seed_test_r2'])),
+                    best_row['seed_test_r2'], color='red', alpha=0.6, zorder=3)
+    axes[0].set_title('Test R2', fontweight='bold')
+    axes[0].grid(True, alpha=0.3)
+    axes[1].boxplot(best_row['seed_test_rmse'], tick_labels=['RMSE'])
+    axes[1].scatter(np.ones(len(best_row['seed_test_rmse'])),
+                    best_row['seed_test_rmse'], color='red', alpha=0.6, zorder=3)
+    axes[1].set_title('Test RMSE', fontweight='bold')
+    axes[1].grid(True, alpha=0.3)
+    plt.tight_layout()
+    plt.savefig(os.path.join(out_dir, 'best_config_seed_boxplot.png'),
+                dpi=300, bbox_inches='tight')
+    plt.close()
+
+
+def process_state_results(results_df, state, out_dir):
+    """Save CSVs, pick best config, generate paper figures for one state"""
+    if results_df.empty:
+        print(f"No results for {state}, skipping post-processing.")
+        return
+
+    list_cols = ['seed_val_losses', 'seed_test_r2', 'seed_test_rmse', 'seed_test_mae']
+
+    # Per-seed long table (all configs)
+    rows = []
+    for _, r in results_df.iterrows():
+        for i, seed in enumerate(SEEDS):
+            rows.append({
+                'config_id': r['config_id'],
+                'seed': seed,
+                'val_loss': r['seed_val_losses'][i],
+                'test_r2': r['seed_test_r2'][i],
+                'test_rmse': r['seed_test_rmse'][i],
+                'test_mae': r['seed_test_mae'][i],
+            })
+    pd.DataFrame(rows).to_csv(os.path.join(out_dir, 'all_seed_metrics.csv'), index=False)
+
+    # Aggregated table (drop list cols for a clean CSV)
+    agg_df = results_df.drop(columns=list_cols)
+    agg_df.to_csv(os.path.join(out_dir, 'all_results.csv'), index=False)
+
+    # Best config by mean validation loss
+    best_idx = results_df['val_loss_mean'].idxmin()
+    best = results_df.loc[best_idx]
+    best_id = int(best['config_id'])
+    best_seed = int(best['best_seed'])
+
+    # Figures
+    plot_parameters_vs_loss(results_df, out_dir, best_id)
+    plot_best_config_curves(out_dir, best_id)
+    plot_best_config_boxplot(best, out_dir)
+
+    # Test prediction scatter for best config / best seed
+    model_path = os.path.join(out_dir, f"seed_{best_seed}", f"config_{best_id}", 'model.pkl')
+    loaded = load_ann_model(model_path, device=str(DEVICE))
+    res_data = prepare_data_for_training(
+        data_mesh, output_type=state, batch_size=int(best['batch']),
+        seed=SPLIT_SEED, normalization='minmax', threshold=THRESHOLD_VALUE
+    )
+    tX, tY = res_data[5], res_data[6]
+    save_test_prediction_plot(
+        loaded['model'], tX, tY, loaded['scaler'], state,
+        os.path.join(out_dir, 'best_config_test_predictions.png')
+    )
+
+    # Best config summary
+    with open(os.path.join(out_dir, "BEST_CONFIG_INFO.txt"), 'w') as f:
+        f.write("=" * 70 + "\n")
+        f.write(f"BEST CONFIGURATION - {state}\n")
+        f.write("=" * 70 + "\n\n")
+        f.write(f"Config ID: {best_id}\n")
+        f.write(f"Best seed: {best_seed}\n")
+        f.write(f"Model: seed_{best_seed}/config_{best_id}/model.pkl\n\n")
+        f.write("Hyperparameters:\n")
+        f.write(f"  Activation: {best['activation']}\n")
+        f.write(f"  Layers: {int(best['layers'])}\n")
+        f.write(f"  Hidden neurons: {int(best['hidden'])}\n")
+        f.write(f"  Learning rate: {best['lr']}\n")
+        f.write(f"  Batch size: {int(best['batch'])}\n")
+        f.write(f"  Parameters: {int(best['parameters'])}\n\n")
+        f.write("Across seeds (mean +/- std):\n")
+        f.write(f"  Val loss:  {best['val_loss_mean']:.6f} +/- {best['val_loss_std']:.6f}\n")
+        f.write(f"  Test R2:   {best['test_r2_mean']:.6f} +/- {best['test_r2_std']:.6f}\n")
+        f.write(f"  Test RMSE: {best['test_rmse_mean']:.6f} +/- {best['test_rmse_std']:.6f}\n")
+        f.write(f"  Test MAE:  {best['test_mae_mean']:.6f} +/- {best['test_mae_std']:.6f}\n\n")
+        f.write("Per-seed test metrics:\n")
+        for i, seed in enumerate(SEEDS):
+            f.write(f"  Seed {seed}: R2={best['seed_test_r2'][i]:.6f}  "
+                    f"RMSE={best['seed_test_rmse'][i]:.6f}  "
+                    f"MAE={best['seed_test_mae'][i]:.6f}\n")
+
+    print(f"\n[{state}] Best config {best_id} (seed {best_seed}): "
+          f"R2 {best['test_r2_mean']:.4f} +/- {best['test_r2_std']:.4f}")
+
+
+# ==========================
+# MAIN EXECUTION
+# ==========================
+
+if __name__ == "__main__":
+    start_time = time.time()
+    print(f"Available CPUs: {cpu_count()}, Using: {N_WORKERS} workers")
+    print(f"Using device: {DEVICE}")
+    print(f"Data: {BASE_NAME_FILE}")
+    print(f"States: {STATES}")
+
+    for state in STATES:
+        out_dir = f"./results/optimization/{BASE_NAME_FILE}/{state}"
+        os.makedirs(out_dir, exist_ok=True)
+
+        print("\n" + "#" * 70)
+        print(f"# STATE: {state}")
+        print("#" * 70)
+
+        results_df = run_comprehensive_search_parallel(state, out_dir)
+        process_state_results(results_df, state, out_dir)
+
+    elapsed = time.time() - start_time
+    print("\n" + "=" * 70)
+    print(f"ALL STATES COMPLETED in {elapsed / 60:.2f} minutes")
+    print("=" * 70)

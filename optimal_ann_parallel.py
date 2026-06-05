@@ -50,8 +50,9 @@ mpl.rcParams.update({
 
 # Data paths
 MAIN_FOLDER = "./results/data/"
-#DATA_PATH = MAIN_FOLDER + "aqua_b_data_1000_sample_20000"
-DATA_PATH = MAIN_FOLDER + "rect_prism_data_1000_sample_10000"
+# DATA_PATH = MAIN_FOLDER + "aqua_b_data_1000_sample_20000"
+# DATA_PATH = MAIN_FOLDER + "rect_prism_data_1000_sample_10000"
+DATA_PATH = MAIN_FOLDER + "cubesat_6u_deploy_data_500_sample_20000"
 
 #DATA_PATH = MAIN_FOLDER + "rect_prism_data_1000_sample_10000"
 
