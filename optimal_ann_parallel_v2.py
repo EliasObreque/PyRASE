@@ -82,7 +82,7 @@ PATIENCE = 10
 WEIGHT_DECAY = 1e-4
 
 # Parallelization settings
-N_WORKERS = max(1, int(cpu_count() - 4))
+N_WORKERS = int(os.environ.get("SLURM_CPUS_PER_TASK", max(1, cpu_count() - 4)))
 
 # Device
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
