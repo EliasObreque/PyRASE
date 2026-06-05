@@ -1,9 +1,9 @@
+# -*- coding: utf-8 -*-
 """
-Created by Elias Obreque
-Date: 05/06/2026
-email: els.obrq@gmail.com
-"""
+Created on Thu Oct 23 12:11:34 2025
 
+@author: mndc5
+"""
 import pickle
 
 import pandas as pd
@@ -16,12 +16,15 @@ from sklearn.model_selection import train_test_split
 from tqdm import tqdm
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
 
-print(torch.cuda.is_available())  # True if GPU is working
+
+
+print(torch.cuda.is_available())   # True if GPU is working
 cuda_info = torch.version.cuda
-print(cuda_info)  # Should print "12.1"
-if cuda_info:
+print(cuda_info)          # Should print "12.1"
+if torch.cuda.is_available():
     print(f"GPU Name: {torch.cuda.get_device_name(0)}")
     print(f"Number of GPUs: {torch.cuda.device_count()}")
+
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"Using device: {DEVICE}")
@@ -37,6 +40,7 @@ COL_OUT_SRP_F = ['Fx_srp', 'Fy_srp', 'Fz_srp']
 COL_OUT_SRP_T = ['Tx_srp', 'Ty_srp', 'Tz_srp']
 COL_OUT_SRP = COL_OUT_SRP_F + COL_OUT_SRP_T
 COL_OUT_ALL = COL_OUT_DRAG_F + COL_OUT_DRAG_T + COL_OUT_SRP
+
 
 
 def prepare_dataframe(data_mesh):
@@ -76,7 +80,6 @@ def prepare_dataframe(data_mesh):
     }
 
     return pd.DataFrame(df_dict)
-
 
 def factor_targets(df, sim_data):
     """
@@ -139,7 +142,6 @@ def minmax_scale_outputs(train_df, val_df, test_df, col_out, feature_range=(-1, 
 
 def make_loaders(train_df, val_df, test_df, col_in, col_out, batch):
     """Create DataLoaders"""
-
     def to_dl(split_df, shuffle=False):
         X = torch.tensor(split_df[col_in].values, dtype=torch.float32)
         Y = torch.tensor(split_df[col_out].values, dtype=torch.float32)
@@ -151,6 +153,8 @@ def make_loaders(train_df, val_df, test_df, col_in, col_out, batch):
     test_loader, tX, tY = to_dl(test_df)
 
     return train_loader, val_loader, test_loader, vX, vY, tX, tY
+
+
 
 
 def maxabs_scale_outputs(train_df, val_df, test_df, col_out):
@@ -206,7 +210,7 @@ def quantile_scale_outputs(train_df, val_df, test_df, col_out):
 
 
 def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed=42,
-                              normalization='minmax', threshold=None):
+                               normalization='minmax', threshold=None):
     """
     Complete pipeline with choice of normalization
 
@@ -223,7 +227,7 @@ def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed
 
     # 2. Non-dimensionalize
     df = factor_targets(df, data_mesh['sim_data'])
-    print("-----------------------------------", output_type)
+    print("-----------------------------------", output_type )
     # 3. Select outputs
     if output_type == 'drag_f':
         col_out = COL_OUT_DRAG_F
@@ -241,7 +245,7 @@ def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed
         col_out = COL_OUT_ALL
     else:
         raise ValueError("output_type must be 'drag', 'srp', or 'all'")
-    print("-----------------------------------", col_out)
+    print("-----------------------------------", col_out )
     # 4. Split FIRST
     train_df, tmp = train_test_split(df, test_size=0.30, random_state=seed)
     val_df, test_df = train_test_split(tmp, test_size=0.5, random_state=seed)
@@ -300,6 +304,7 @@ def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed
     else:
         raise ValueError("normalization must be 'minmax', 'maxabs', 'zscore', 'quantile', or 'none'")
 
+
     # Print normalization statistics
     print(f"\nNormalized output ranges:")
     for col in col_out:
@@ -311,6 +316,7 @@ def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed
     )
 
     return [train_loader, val_loader, test_loader, vX, vY, tX, tY, scaler, col_out]
+
 
 
 # ==========================
@@ -331,7 +337,6 @@ class MLP(nn.Module):
 
     def forward(self, x):
         return self.net(x)
-
 
 def run_train(model, train_loader, val_loader, epochs, lr, weight_decay=0.0, patience=20, device=DEVICE):
     model.to(device)
@@ -378,12 +383,12 @@ def run_train(model, train_loader, val_loader, epochs, lr, weight_decay=0.0, pat
         else:
             no_improve += 1
             if no_improve >= patience:
-                print(f"\nEarly stopping at epoch {ep + 1}")
+                print(f"\nEarly stopping at epoch {ep+1}")
                 break
 
         # Print progress every 10 epochs
         if (ep + 1) % 10 == 0:
-            print(f"Epoch {ep + 1}: Train Loss = {train_loss / train_n:.6f}, Val Loss = {val_loss:.6f}")
+            print(f"Epoch {ep+1}: Train Loss = {train_loss/train_n:.6f}, Val Loss = {val_loss:.6f}")
 
     if best_state is not None:
         model.load_state_dict(best_state)
@@ -461,13 +466,13 @@ def run_train_batch(model, train_loader, val_loader, epochs, lr, weight_decay=0.
         else:
             no_improve += 1
             if no_improve >= patience:
-                print(f"\nEarly stopping at epoch {ep + 1}")
+                print(f"\nEarly stopping at epoch {ep+1}")
                 print(f"Best validation loss: {best:.6f} at epoch {best_epoch}")
                 break
 
         # ==================== LOGGING ====================
         if (ep + 1) % 10 == 0 or ep == 0:
-            print(f"\nEpoch {ep + 1}/{epochs}:")
+            print(f"\nEpoch {ep+1}/{epochs}:")
             print(f"  Train Loss: {avg_train_loss:.6f}")
             print(f"  Val Loss:   {avg_val_loss:.6f}")
             print(f"  Best Val:   {best:.6f} (epoch {best_epoch})")
@@ -495,7 +500,7 @@ def evaluate_unscale(model, X, Y, means, stds, device=DEVICE):
     Y_real = Y * stds_t + means_t
 
     mae = torch.mean(torch.abs(P_real - Y_real)).item()
-    rmse = torch.sqrt(torch.mean((P_real - Y_real) ** 2)).item()
+    rmse = torch.sqrt(torch.mean((P_real - Y_real)**2)).item()
 
     return mae, rmse
 
@@ -542,8 +547,8 @@ def get_predictions_unscaled(model, X, Y, scaler, normalization='quantile', devi
         col_names = list(scaler.keys())  # ['Fx', 'Fy', 'Fz'] or similar
 
         for i, col in enumerate(col_names):
-            P_real[:, i:i + 1] = scaler[col].inverse_transform(P_np[:, i:i + 1])
-            Y_real[:, i:i + 1] = scaler[col].inverse_transform(Y_np[:, i:i + 1])
+            P_real[:, i:i+1] = scaler[col].inverse_transform(P_np[:, i:i+1])
+            Y_real[:, i:i+1] = scaler[col].inverse_transform(Y_np[:, i:i+1])
 
         return P_real, Y_real, X_np
 
@@ -674,7 +679,7 @@ def load_ann_model(model_path, device='cpu'):
 
     model.to(device)
     model.eval()
-    return {
+    return     {
         'model': model,
         'scaler': scaler
     }
