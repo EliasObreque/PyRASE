@@ -77,8 +77,8 @@ SPLIT_SEED = 42
 SEEDS = [0, 1, 2, 3, 4]
 
 # Training parameters
-EPOCHS = 50
-PATIENCE = 10
+EPOCHS = 500
+PATIENCE = 50
 WEIGHT_DECAY = 1e-4
 
 # Parallelization settings
