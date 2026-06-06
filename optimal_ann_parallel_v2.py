@@ -13,6 +13,7 @@ import os
 import time
 import pickle
 import random
+import argparse
 import numpy as np
 import pandas as pd
 import torch
@@ -78,7 +79,7 @@ SEEDS = [0, 1, 2, 3, 4]
 
 # Training parameters
 EPOCHS = 500
-PATIENCE = 50
+PATIENCE = int(min(50, EPOCHS * 0.1))
 WEIGHT_DECAY = 1e-4
 
 # Parallelization settings
@@ -241,11 +242,12 @@ def save_test_prediction_plot(model, tX, tY, scaler, state, save_path):
     plt.close()
 
 
-def train_single_config(config_dict, output_type, seed):
+def train_single_config(config_dict, output_type, seed, epochs):
     """Train a single configuration with a given seed (fixed split)"""
     torch.manual_seed(seed)
     np.random.seed(seed)
     random.seed(seed)
+    patience = int(min(50, epochs * 0.1))
 
     # Split is fixed via SPLIT_SEED; only init/shuffle vary with `seed`
     res_data = prepare_data_for_training(
@@ -273,10 +275,10 @@ def train_single_config(config_dict, output_type, seed):
         model=model,
         train_loader=train_loader,
         val_loader=val_loader,
-        epochs=EPOCHS,
+        epochs=epochs,
         lr=config_dict['lr'],
         weight_decay=WEIGHT_DECAY,
-        patience=PATIENCE,
+        patience=patience,
         device=DEVICE
     )
 
@@ -296,7 +298,7 @@ def process_single_configuration(args):
     State and out_dir travel in args (robust under spawn/Windows).
     Saves the best model of EACH seed; aggregates test metrics over seeds.
     """
-    config_id, act, layers, hidden, lr, batch, params, state, out_dir = args
+    config_id, act, layers, hidden, lr, batch, params, state, out_dir, epochs = args
 
     try:
         config_dict = {
@@ -316,7 +318,7 @@ def process_single_configuration(args):
         for seed in SEEDS:
             (model, val_loss, train_losses, val_losses,
              train_X, train_Y, vX, vY, tX, tY, scaler) = \
-                train_single_config(config_dict, state, seed)
+                train_single_config(config_dict, state, seed, epochs)
 
             # Per-seed output folder
             seed_dir = os.path.join(out_dir, f"config_{config_id}", f"seed_{seed}")
@@ -397,11 +399,11 @@ def process_single_configuration(args):
         return None
 
 
-def run_comprehensive_search_parallel(state, out_dir):
+def run_comprehensive_search_parallel(state, out_dir, epochs):
     """Run the hyperparameter search for one state, in parallel"""
     print("\n" + "=" * 70)
     print(f"PARALLEL HYPERPARAMETER SEARCH - {state}")
-    print(f"Output: {out_dir} | Workers: {N_WORKERS}")
+    print(f"Output: {out_dir} | Workers: {N_WORKERS} | Epochs: {epochs}")
     print("=" * 70)
 
     configs_to_run = []
@@ -416,7 +418,7 @@ def run_comprehensive_search_parallel(state, out_dir):
                                  max(0, layers - 1) * (hidden * hidden + hidden) + \
                                  (hidden * out_dim + out_dim)
                         configs_to_run.append(
-                            (config_id, act, layers, hidden, lr, batch, params, state, out_dir)
+                            (config_id, act, layers, hidden, lr, batch, params, state, out_dir, epochs)
                         )
                         config_id += 1
 
@@ -591,11 +593,24 @@ def process_state_results(results_df, state, out_dir):
 # ==========================
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Optimal ANN hyperparameter search with parallel execution"
+    )
+    parser.add_argument(
+        "--epochs", "-e",
+        type=int,
+        default=EPOCHS,
+        help=f"Number of training epochs (default: {EPOCHS})"
+    )
+    args = parser.parse_args()
+    epochs = args.epochs
+
     start_time = time.time()
     print(f"Available CPUs: {cpu_count()}, Using: {N_WORKERS} workers")
     print(f"Using device: {DEVICE}")
     print(f"Data: {BASE_NAME_FILE}")
     print(f"States: {STATES}")
+    print(f"Epochs: {epochs}")
 
     for state in STATES:
         out_dir = f"./results/optimization/{BASE_NAME_FILE}/{state}"
@@ -605,7 +620,7 @@ if __name__ == "__main__":
         print(f"# STATE: {state}")
         print("#" * 70)
 
-        results_df = run_comprehensive_search_parallel(state, out_dir)
+        results_df = run_comprehensive_search_parallel(state, out_dir, epochs)
         process_state_results(results_df, state, out_dir)
 
     elapsed = time.time() - start_time

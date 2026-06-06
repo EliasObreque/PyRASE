@@ -21,6 +21,7 @@ import os
 import re
 import csv
 import glob
+import argparse
 import subprocess
 from collections import defaultdict
 
@@ -41,10 +42,36 @@ GLOBAL_INCLUDES = [
     "best_config_*.png",
 ]
 
+SSH_SOCKET = "/tmp/fetch_higgs_%r@%h:%p"
+
+
+def start_ssh_tunnel():
+    """Open a persistent SSH connection. Prompts for password once."""
+    print("Opening SSH connection (authenticate once)...")
+    ret = subprocess.run([
+        "ssh", "-M", "-f", "-N",
+        "-o", f"ControlPath={SSH_SOCKET}",
+        "-o", "ControlPersist=10m",
+        SSH_HOST,
+    ]).returncode
+    if ret != 0:
+        print("ERROR: could not open SSH tunnel. Check 'ssh higgs' works.")
+    return ret == 0
+
+
+def stop_ssh_tunnel():
+    """Close the persistent SSH connection."""
+    subprocess.run([
+        "ssh", "-O", "exit",
+        "-o", f"ControlPath={SSH_SOCKET}",
+        SSH_HOST,
+    ], stderr=subprocess.DEVNULL)
+
 
 def run_rsync(src, dest, includes=None, prune_empty=False):
-    """Call rsync (src -> dest). With includes, filters; otherwise copies all of src."""
-    cmd = ["rsync", "-av", "-e", "ssh"]
+    """Call rsync (src -> dest). Reuses the shared SSH control socket."""
+    ssh_cmd = f"ssh -o ControlPath={SSH_SOCKET}"
+    cmd = ["rsync", "-av", "-e", ssh_cmd]
     if prune_empty:
         cmd.append("--prune-empty-dirs")
     if includes:
@@ -60,7 +87,7 @@ def run_rsync(src, dest, includes=None, prune_empty=False):
 
 def parse_avg_winner(txt_path):
     """Return (config_id, [seeds]) of the average winner from BEST_CONFIG_INFO.txt."""
-    with open(txt_path, "r") as f:
+    with open(txt_path, "r", encoding="latin-1") as f:
         text = f.read()
     m = re.search(r"Config ID:\s*(\d+)", text)
     if not m:
@@ -89,44 +116,65 @@ def best_config_per_seed(seed_metrics_csv):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Fetch best-config results from Higgs")
+    parser.add_argument("dataset", nargs="?", default=None,
+                        help="Dataset folder name (e.g. cubesat_6u_deploy_data_500_sample_20000). "
+                             "If omitted, fetches all datasets.")
+    args = parser.parse_args()
+
+    # Scope remote/local paths when a dataset is specified
+    remote_path = REMOTE_PATH
+    local_base = LOCAL_BASE
+    if args.dataset:
+        remote_path = f"{REMOTE_PATH}/{args.dataset}"
+        local_base = os.path.join(LOCAL_BASE, args.dataset)
+
     print("=" * 70)
     print("Fetching best-config results from Higgs")
-    print(f"Remote: {SSH_HOST}:{REMOTE_PATH}")
-    print(f"Local:  {LOCAL_BASE}")
+    print(f"Remote: {SSH_HOST}:{remote_path}")
+    print(f"Local:  {local_base}")
     print("=" * 70)
 
-    os.makedirs(LOCAL_BASE, exist_ok=True)
+    if not start_ssh_tunnel():
+        return
+
+    os.makedirs(local_base, exist_ok=True)
 
     # --- 1. Globals / comparison files for all states (no empty dirs) ---
     print("\n[1/3] Downloading global / comparison files (csv + summary plots)...")
     ok = run_rsync(
-        f"{SSH_HOST}:{REMOTE_PATH}/",
-        f"{LOCAL_BASE}/",
+        f"{SSH_HOST}:{remote_path}/",
+        f"{local_base}/",
         includes=GLOBAL_INCLUDES,
         prune_empty=True,
     )
     if not ok:
         print("ERROR: globals download failed. Check 'ssh higgs' works in WSL.")
+        stop_ssh_tunnel()
         return
 
     # --- 2. Per state: report best config per seed, pick the average winner ---
     print("\n[2/3] Winners per state...")
-    info_files = sorted(glob.glob(os.path.join(LOCAL_BASE, "*", "BEST_CONFIG_INFO.txt")))
+    info_files = sorted(glob.glob(os.path.join(local_base, "**", "BEST_CONFIG_INFO.txt"), recursive=True))
     if not info_files:
         print("ERROR: no BEST_CONFIG_INFO.txt found locally after step 1.")
+        stop_ssh_tunnel()
         return
 
     winners = {}
     for info_path in info_files:
-        state = os.path.basename(os.path.dirname(info_path))
+        state_dir = os.path.dirname(info_path)
+        rel_dir = os.path.relpath(state_dir, local_base)
+        state_label = rel_dir.replace(os.sep, "/")
+
         avg_id, seeds = parse_avg_winner(info_path)
         if avg_id is None:
-            print(f"  {state}: could not parse Config ID, skipping")
+            print(f"  {state_label}: could not parse Config ID, skipping")
             continue
-        winners[state] = (avg_id, seeds)
+        winners[rel_dir] = (avg_id, seeds)
 
-        print(f"\n  {state}:")
-        sm = os.path.join(LOCAL_BASE, state, "all_seed_metrics.csv")
+        print(f"\n  {state_label}:")
+        sm = os.path.join(state_dir, "all_seed_metrics.csv")
         if os.path.exists(sm):
             per_seed = best_config_per_seed(sm)
             for seed in sorted(per_seed):
@@ -138,17 +186,19 @@ def main():
     # --- 3. Download the average winner for all its seeds ---
     print("\n[3/3] Downloading average-winner models (all seeds)...")
     downloaded = []
-    for state, (avg_id, seeds) in winners.items():
-        print(f"\n{state} -> config_{avg_id}")
+    for rel_dir, (avg_id, seeds) in winners.items():
+        print(f"\n{rel_dir} -> config_{avg_id}")
         for seed in seeds:
-            rel = f"{state}/config_{avg_id}/seed_{seed}"
-            src = f"{SSH_HOST}:{REMOTE_PATH}/{rel}/"
-            dest = os.path.join(LOCAL_BASE, rel)
+            rel = os.path.join(rel_dir, f"config_{avg_id}", f"seed_{seed}")
+            src = f"{SSH_HOST}:{remote_path}/{rel.replace(os.sep, '/')}/"
+            dest = os.path.join(local_base, rel)
             os.makedirs(dest, exist_ok=True)
             if run_rsync(src, dest + "/"):
                 downloaded.append(rel)
             else:
                 print(f"    WARNING: failed to fetch {rel}")
+
+    stop_ssh_tunnel()
 
     print("\n" + "=" * 70)
     print(f"Done. {len(winners)} states, {len(downloaded)} model folders downloaded.")

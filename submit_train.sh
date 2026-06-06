@@ -22,4 +22,10 @@ export OPENBLAS_NUM_THREADS=1
 export PYTHONUNBUFFERED=1
 export MPLBACKEND=Agg
 
-python optimal_ann_parallel_v2.py
+# Usage: sbatch submit_train.sh [EPOCHS]
+# Default: 500 epochs
+EPOCHS=${1:-500}
+
+echo "Training with ${EPOCHS} epochs"
+
+python optimal_ann_parallel_v2.py --epochs "${EPOCHS}"
