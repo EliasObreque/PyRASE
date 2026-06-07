@@ -70,5 +70,47 @@ def spherical_srp_force(sun_direction_body, sim_data, A_ref):
 
     return F_srp
 
+def compute_analytical_nplate_srp_step(sun_dir, sim_data, faces, p_srp=4.56e-6):
+    """N-plate SRP force and torque for arbitrary face list.
+
+    Parameters:
+    -----------
+    sun_dir : np.ndarray (3,)
+        Sun direction unit vector in body frame
+    sim_data : dict
+        Must contain spec_srp, diffuse_srp
+    faces : list of dict
+        Each dict has 'normal' (3,), 'area' (scalar), 'pos' (3,).
+    p_srp : float
+        Solar radiation pressure at 1 AU [N/m^2]
+
+    Returns:
+    --------
+    F_total, T_total : np.ndarray (3,), np.ndarray (3,)
+    """
+    spec = sim_data['spec_srp']
+    diffuse = sim_data['diffuse_srp']
+
+    sun_unit = sun_dir / np.linalg.norm(sun_dir)
+    F_total = np.zeros(3)
+    T_total = np.zeros(3)
+
+    for face in faces:
+        normal = face['normal']
+        area = face['area']
+        pos = face['pos']
+        cos_theta = np.dot(sun_unit, normal)
+
+        if cos_theta > 0:
+            F_face = p_srp * area * cos_theta * (
+                (1.0 - spec) * sun_unit +
+                2.0 * (spec * cos_theta + diffuse / 3.0) * normal
+            )
+            F_total += F_face
+            T_total += np.cross(pos, F_face)
+
+    return F_total, T_total
+
+
 if __name__ == '__main__':
     pass

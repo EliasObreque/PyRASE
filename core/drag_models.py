@@ -392,5 +392,61 @@ def get_sphere_drag_coefficient(s, T_ratio, sigma_N, sigma_T):
 
     return Cd
 
+
+def compute_analytical_nplate_step(v_body, sim_data, faces):
+    """N-plate drag force and torque for arbitrary face list.
+
+    Parameters:
+    -----------
+    v_body : np.ndarray (3,)
+        Flow velocity in body frame (= -v_eci for body=inertial)
+    sim_data : dict
+        Must contain sigma_N, sigma_T, alt_km, time_str, T_wall
+    faces : list of dict
+        Each dict has 'normal' (3,), 'area' (scalar), 'pos' (3,).
+        Units must match mesh (mm for 6U).
+
+    Returns:
+    --------
+    F_total, T_total : np.ndarray (3,), np.ndarray (3,)
+        Force and torque in mesh units (multiply by unit_force/unit_torque for SI).
+    """
+    sigma_N = sim_data["sigma_N"]
+    sigma_T = sim_data["sigma_T"]
+    alt_km = sim_data['alt_km']
+    time_str = sim_data['time_str']
+    T_wall = sim_data['T_wall']
+
+    T_inf, rho, m_particle, _ = get_atmospheric_condition(time_str, alt_km)
+    v_mag = np.linalg.norm(v_body)
+    if v_mag < 1e-6:
+        return np.zeros(3), np.zeros(3)
+    v_unit = v_body / v_mag
+    q_inf = 0.5 * rho * v_mag ** 2
+
+    F_total = np.zeros(3)
+    T_total = np.zeros(3)
+
+    for face in faces:
+        normal = face['normal']
+        area = face['area']
+        pos = face['pos']
+        cos_theta = np.dot(v_unit, normal)
+
+        if cos_theta > 0:
+            cn, ct = compute_coefficients_schaaf(
+                cos_theta, v_mag, sigma_N, sigma_T,
+                T_inf, T_wall, m_particle
+            )
+            v_par = v_unit - cos_theta * normal
+            v_par_mag = np.linalg.norm(v_par)
+            tangent = v_par / v_par_mag if v_par_mag > 1e-10 else np.zeros(3)
+
+            F_face = q_inf * area * (cn * normal + ct * tangent)
+            F_total += F_face
+            T_total += np.cross(pos, F_face)
+
+    return F_total, T_total
+
 if __name__ == '__main__':
     pass
