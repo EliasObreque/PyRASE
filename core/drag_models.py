@@ -26,9 +26,9 @@ try:
     compute_density_single(57041.0, 0.0, 0.0, 350.0, 150.0, 150.0, 4.0)
     _USE_DLL_DENSITY = True
     print("[drag_models] Using native C DLL density model")
-except Exception:
+except Exception as error:
     _USE_DLL_DENSITY = False
-    print("[drag_models] DLL density not available, using pyatmos")
+    print("[drag_models] DLL density not available, using pyatmos: ", error)
 
 # Cache for time_str -> MJD conversion (avoids re-parsing millions of times)
 _mjd_cache = {}
