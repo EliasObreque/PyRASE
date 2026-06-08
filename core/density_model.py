@@ -18,7 +18,7 @@ import pandas as pd
 from tqdm import tqdm
 
 _FILE_DIR = pathlib.Path(__file__).parent
-_DLL_PATH = _FILE_DIR / "density" / "nrlmsise00.dll"
+_DLL_PATH = _FILE_DIR / "density" / ("nrlmsise00.dll" if os.name == "nt" else "nrlmsise00.so")
 _SW_PATH = _FILE_DIR / "density" / "SW-All.csv"
 
 MJD_OFFSET = 2400000.5
