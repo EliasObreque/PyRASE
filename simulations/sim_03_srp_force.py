@@ -17,9 +17,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from models.satellite_geometries import get_sat
-from core.orbit_propagation import (
-    orbital_derivatives, propagate_rk4, MU_EARTH, R_EARTH
-)
+from core.orbit_propagation import propagate_orbit, MU_EARTH, R_EARTH
 from core.ann_tools import load_ann_models
 
 ALTITUDES_KM = [500, 1000, 1500]
@@ -49,32 +47,49 @@ def build_sim_data(alt_km):
     }
 
 
-def save_result(out_dir, name, t, y, elapsed):
+def save_result(out_dir, filename, t, y, elapsed):
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"{name}.pkl")
+    path = os.path.join(out_dir, f"{filename}.pkl")
     with open(path, 'wb') as f:
         pickle.dump({'t': t, 'states': y, 'elapsed_s': elapsed}, f)
     print(f"  Saved {path} ({elapsed:.1f}s)")
 
 
+def run_model(params, state0, duration_s, output_dt, out_dir, filename,
+              desc, method, rtol, atol):
+    t0 = time.time()
+    sol = propagate_orbit(state0, (0, duration_s), params,
+                          method=method, rtol=rtol, atol=atol,
+                          show_progress=True, desc=desc)
+    elapsed = time.time() - t0
+    t_eval = np.arange(0, duration_s + output_dt, output_dt)
+    t_eval = t_eval[t_eval <= sol.t[-1]]
+    states = sol.sol(t_eval).T
+    save_result(out_dir, filename, t_eval, states, elapsed)
+
+
 def _run_ann_seed(args):
-    seed_idx, model_path, state0, sim_data, base_params, dt, duration_s, save_every, out_dir = args
+    (seed_idx, model_path, state0, sim_data, base_params,
+     duration_s, output_dt, method, rtol, atol, out_dir) = args
     ann_model = load_ann_models({'srp_f': model_path}, device='cpu')
     params = {**base_params,
               'model_type': 'ann',
               'ann_models': ann_model,
               'device': 'cpu',
-              'sim_data': sim_data.copy(),
-              'desc': f'ANN s{seed_idx} {sim_data["alt_km"]:.0f}km'}
+              'sim_data': sim_data.copy()}
     t0 = time.time()
-    t_a, y_a = propagate_rk4(orbital_derivatives, state0, 0, duration_s,
-                              dt, params, save_every)
+    sol = propagate_orbit(state0, (0, duration_s), params,
+                          method=method, rtol=rtol, atol=atol,
+                          show_progress=False)
     elapsed = time.time() - t0
-    save_result(out_dir, f'ann_seed_{seed_idx}', t_a, y_a, elapsed)
+    t_eval = np.arange(0, duration_s + output_dt, output_dt)
+    t_eval = t_eval[t_eval <= sol.t[-1]]
+    states = sol.sol(t_eval).T
+    save_result(out_dir, f'ann_seed_{seed_idx}', t_eval, states, elapsed)
     return seed_idx, elapsed
 
 
-def run_altitude(alt_km, dt, duration_s, save_every, mesh, meta):
+def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
     state0 = circular_state(alt_km)
     sim_data = build_sim_data(alt_km)
     out_dir = os.path.join(RESULT_DIR, f"{alt_km}km")
@@ -89,52 +104,35 @@ def run_altitude(alt_km, dt, duration_s, save_every, mesh, meta):
     }
 
     # 1. Ground Truth
-    print(f"\n  [GT] alt={alt_km} km ...")
-    params_gt = {**base_params,
-                 'model_type': 'ground_truth',
-                 'mesh': mesh,
-                 'res_x': 500, 'res_y': 500,
-                 'sim_data': sim_data.copy(),
-                 'desc': f'GT {alt_km}km'}
-    t0 = time.time()
-    t_gt, y_gt = propagate_rk4(orbital_derivatives, state0, 0, duration_s,
-                                dt, params_gt, save_every)
-    save_result(out_dir, 'ground_truth', t_gt, y_gt, time.time() - t0)
+    print(f"\n  [GT] alt={alt_km} km")
+    run_model({**base_params, 'model_type': 'ground_truth', 'mesh': mesh,
+               'res_x': 500, 'res_y': 500, 'sim_data': sim_data.copy()},
+              state0, duration_s, output_dt, out_dir, 'ground_truth',
+              f'GT {alt_km}km', method, rtol, atol)
 
     # 2. N-plate
-    print(f"  [N-plate] alt={alt_km} km ...")
-    params_np = {**base_params,
-                 'model_type': 'nplate',
-                 'nplate_faces': meta['nplate_faces'],
-                 'sim_data': sim_data.copy(),
-                 'desc': f'Nplate {alt_km}km'}
-    t0 = time.time()
-    t_np, y_np = propagate_rk4(orbital_derivatives, state0, 0, duration_s,
-                                dt, params_np, save_every)
-    save_result(out_dir, 'nplate', t_np, y_np, time.time() - t0)
+    print(f"  [N-plate] alt={alt_km} km")
+    run_model({**base_params, 'model_type': 'nplate',
+               'nplate_faces': meta['nplate_faces'], 'sim_data': sim_data.copy()},
+              state0, duration_s, output_dt, out_dir, 'nplate',
+              f'Nplate {alt_km}km', method, rtol, atol)
 
     # 3. Spherical
-    print(f"  [Spherical] alt={alt_km} km ...")
-    params_sp = {**base_params,
-                 'model_type': 'spherical',
-                 'sim_data': sim_data.copy(),
-                 'desc': f'Sph {alt_km}km'}
-    t0 = time.time()
-    t_sp, y_sp = propagate_rk4(orbital_derivatives, state0, 0, duration_s,
-                                dt, params_sp, save_every)
-    save_result(out_dir, 'spherical', t_sp, y_sp, time.time() - t0)
+    print(f"  [Spherical] alt={alt_km} km")
+    run_model({**base_params, 'model_type': 'spherical', 'sim_data': sim_data.copy()},
+              state0, duration_s, output_dt, out_dir, 'spherical',
+              f'Sph {alt_km}km', method, rtol, atol)
 
     # 4. ANN — 5 seeds in parallel
-    print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds in parallel ...")
+    print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds")
     seed_args = []
     for s in range(N_SEEDS):
-        model_path = os.path.join(OPT_BASE, "srp_f", "config_95", f"seed_{s}", "model.pkl")
+        model_path = os.path.join(OPT_BASE, "srp_f", "config_95",
+                                   f"seed_{s}", "model.pkl")
         seed_args.append((s, model_path, state0, sim_data, base_params,
-                          dt, duration_s, save_every, out_dir))
-
+                          duration_s, output_dt, method, rtol, atol, out_dir))
     with Pool(N_SEEDS) as pool:
         results = pool.map(_run_ann_seed, seed_args)
-
     for seed_idx, elapsed in results:
         print(f"    seed {seed_idx}: {elapsed:.1f}s")
 
@@ -143,17 +141,21 @@ def main():
     parser = argparse.ArgumentParser(description="Sim 03: SRP Force Orbit Propagation")
     parser.add_argument('--duration', type=float, default=1440,
                         help='Duration in minutes (default: 1440 = 24h)')
-    parser.add_argument('--dt', type=float, default=0.1,
-                        help='RK4 time step in seconds (default: 0.1)')
-    parser.add_argument('--save-every', type=int, default=10,
-                        help='Save every N steps (default: 10)')
+    parser.add_argument('--output-dt', type=float, default=0.5,
+                        help='Output cadence in seconds (default: 0.5)')
+    parser.add_argument('--method', type=str, default='RK45',
+                        help='Integration method (default: RK45)')
+    parser.add_argument('--rtol', type=float, default=1e-10,
+                        help='Relative tolerance (default: 1e-10)')
+    parser.add_argument('--atol', type=float, default=1e-12,
+                        help='Absolute tolerance (default: 1e-12)')
     parser.add_argument('--altitudes', type=float, nargs='+', default=ALTITUDES_KM,
                         help='Altitudes in km (default: 500 1000 1500)')
     args = parser.parse_args()
 
     duration_s = args.duration * 60.0
-    print(f"Sim 03: SRP Force Orbit Propagation")
-    print(f"  Duration: {args.duration:.0f} min, dt: {args.dt} s")
+    print(f"Sim 03: SRP Force | {args.method} | rtol={args.rtol}")
+    print(f"  Duration: {args.duration:.0f} min | Output: {args.output_dt} s")
     print(f"  Altitudes: {args.altitudes}")
 
     mesh, meta = get_sat("6u_deploy")
@@ -163,7 +165,8 @@ def main():
         print(f"\n{'='*60}")
         print(f"ALTITUDE: {alt_km} km")
         print(f"{'='*60}")
-        run_altitude(alt_km, args.dt, duration_s, args.save_every, mesh, meta)
+        run_altitude(alt_km, duration_s, args.output_dt, args.method,
+                     args.rtol, args.atol, mesh, meta)
 
     print(f"\nDone. Results in {RESULT_DIR}/")
 
