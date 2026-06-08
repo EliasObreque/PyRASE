@@ -16,10 +16,36 @@ from pyatmos import read_sw_nrlmsise00, nrlmsise00, jb2008
 
 FILE_PATH = os.path.dirname(os.path.realpath(__file__))
 sw_file = os.path.join(FILE_PATH, 'sw_data', 'SW-All.csv')
-# swfile = "/hpcfs/home/mndc5/ml-base-model-for-drag-and-srp/core/sw_data/SW-All.csv"
-
-# print(swfile, sw_file)
 swdata = read_sw_nrlmsise00(sw_file)
+
+# Try to load native C DLL density model (faster per-call)
+_USE_DLL_DENSITY = False
+try:
+    from core.density_model import compute_density_single, get_sw_at_mjd
+    # Test that the DLL actually loads (fails on Linux / missing DLL)
+    compute_density_single(57041.0, 0.0, 0.0, 350.0, 150.0, 150.0, 4.0)
+    _USE_DLL_DENSITY = True
+    print("[drag_models] Using native C DLL density model")
+except Exception:
+    _USE_DLL_DENSITY = False
+    print("[drag_models] DLL density not available, using pyatmos")
+
+# Cache for time_str -> MJD conversion (avoids re-parsing millions of times)
+_mjd_cache = {}
+
+def _time_str_to_mjd(time_str):
+    if time_str in _mjd_cache:
+        return _mjd_cache[time_str]
+    from datetime import datetime
+    dt = datetime.strptime(time_str, "%Y-%m-%d %H:%M:%S")
+    jd = (367 * dt.year
+          - int(7 * (dt.year + int((dt.month + 9) / 12)) / 4)
+          + int(275 * dt.month / 9)
+          + dt.day + 1721013.5
+          + (dt.hour + dt.minute / 60 + dt.second / 3600) / 24)
+    mjd = jd - 2400000.5
+    _mjd_cache[time_str] = mjd
+    return mjd
 
 
 
@@ -41,27 +67,15 @@ M_species = {
 
 
 def get_atmospheric_condition(t: str, alt, lat=0.0, lon=0.0):
-    output = nrlmsise00(t, (lat, lon, alt), swdata)
-    T = output.T      # Temperature at altitude
-    rho = output.rho  # Total mass density (kg/m³)
+    if _USE_DLL_DENSITY:
+        mjd = _time_str_to_mjd(t)
+        f107, f107a, ap = get_sw_at_mjd(mjd)
+        rho = compute_density_single(mjd, lat, lon, alt, f107, f107a, ap)
+    else:
+        output = nrlmsise00(t, (lat, lon, alt), swdata)
+        rho = output.rho
 
-    # Access the number densities from the output
-    n_densities = {
-        'He': output.nd['He'],
-        'O': output.nd['O'],
-        'N2': output.nd['N2'],
-        'O2': output.nd['O2'],
-        'Ar': output.nd['Ar'],
-        'H': output.nd['H'],
-        'N': output.nd['N'],
-    }
-
-    # Calculate total number density
-    n_total = sum(n_densities.values())
-    # Calculate mean molecular mass (weighted by number density)
-    m_mean = sum(n_densities[species] * M_species[species]
-                 for species in n_densities.keys()) / n_total
-    # 100% atomic O — consistent with training data
+    # 100% atomic O (not O2) — consistent with training data
     m_mean = M_species["O"]
     # Convert to kg/mol for gas constant calculation
     m_mean_kg = m_mean / 1000
