@@ -61,7 +61,7 @@ def get_atmospheric_condition(t: str, alt, lat=0.0, lon=0.0):
     # Calculate mean molecular mass (weighted by number density)
     m_mean = sum(n_densities[species] * M_species[species]
                  for species in n_densities.keys()) / n_total
-    # grac 100% O2
+    # 100% atomic O — consistent with training data
     m_mean = M_species["O"]
     # Convert to kg/mol for gas constant calculation
     m_mean_kg = m_mean / 1000

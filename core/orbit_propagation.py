@@ -184,7 +184,8 @@ def orbital_derivatives(t, state, params):
     sim_data['alt_km'] = (r_mag - R_EARTH) / 1000
     sim_data['v_inf'] = np.linalg.norm(v_eci)
 
-    jd_ = sim_data['jd']
+    jd_0 = sim_data.get('jd', 2460000.5)
+    jd_ = jd_0 + t / 86400.0  # advance JD with elapsed time
     sun_dir = sun_position_eci(jd_)
     sun_dir /= np.linalg.norm(sun_dir)
 
@@ -426,7 +427,7 @@ def print_error_summary(results_dict, t_eval):
 # FIXED-STEP RK4 INTEGRATOR
 # ==========================
 
-def propagate_rk4(deriv_fn, state0, t0, tf, dt, params, save_every=10):
+def propagate_rk4(deriv_fn, state0, t0, tf, dt, params, save_every=10, quat_idx=None):
     """Fixed-step RK4 integrator.
 
     Parameters:
@@ -438,6 +439,9 @@ def propagate_rk4(deriv_fn, state0, t0, tf, dt, params, save_every=10):
     params : dict
     save_every : int
         Save state every N steps (output cadence = dt * save_every)
+    quat_idx : slice or None
+        If provided, renormalize y[quat_idx] after each step to prevent
+        quaternion norm drift. E.g. slice(0,4) for attitude, slice(6,10) for coupled.
 
     Returns:
     --------
@@ -464,6 +468,10 @@ def propagate_rk4(deriv_fn, state0, t0, tf, dt, params, save_every=10):
         k4 = dt * deriv_fn(t + dt, y + k3, params)
         y = y + (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
         t = t0 + (i + 1) * dt
+
+        # Renormalize quaternion to prevent unit-norm drift
+        if quat_idx is not None:
+            y[quat_idx] /= np.linalg.norm(y[quat_idx])
 
         if (i + 1) % save_every == 0 and idx < n_save:
             t_out[idx] = t
@@ -549,7 +557,8 @@ def attitude_derivatives(t, state, params):
     sim_data['alt_km'] = params['alt_km']
     sim_data['v_inf'] = v_circ
 
-    jd_ = sim_data.get('jd', 2460000.5)
+    jd_0 = sim_data.get('jd', 2460000.5)
+    jd_ = jd_0 + t / 86400.0  # advance JD with elapsed time
     sun_dir_eci = sun_position_eci(jd_)
     sun_dir_eci = sun_dir_eci / np.linalg.norm(sun_dir_eci)
 
@@ -596,6 +605,7 @@ def attitude_derivatives(t, state, params):
 
     if params.get('include_gg', False):
         r_body = C_bi @ (r_eci / np.linalg.norm(r_eci))
+        # GG torque is already in N·m (SI) — do NOT multiply by ut
         T_total += gravity_gradient_torque(r_body, I_body, np.linalg.norm(r_eci))
 
     # Euler equation: I * dw/dt = T - w x (I*w)
@@ -638,7 +648,8 @@ def coupled_derivatives(t, state, params):
     sim_data['alt_km'] = (r_mag - R_EARTH) / 1000.0
     sim_data['v_inf'] = np.linalg.norm(v_eci)
 
-    jd_ = sim_data.get('jd', 2460000.5)
+    jd_0 = sim_data.get('jd', 2460000.5)
+    jd_ = jd_0 + t / 86400.0  # advance JD with elapsed time
     sun_dir_eci = sun_position_eci(jd_)
     sun_dir_eci = sun_dir_eci / np.linalg.norm(sun_dir_eci)
 
@@ -699,6 +710,8 @@ def coupled_derivatives(t, state, params):
 
     if params.get('include_gg', False):
         r_body = C_bi @ (r_eci / r_mag)
+        # GG torque is already in N·m (SI) — do NOT multiply by ut
+        # (unlike aero torques which are in Pa·mm³ and need ut=1e-9)
         T_body += gravity_gradient_torque(r_body, I_body, r_mag)
 
     # Translational: force body -> ECI

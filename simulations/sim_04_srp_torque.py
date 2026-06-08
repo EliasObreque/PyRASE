@@ -36,8 +36,8 @@ def initial_attitude():
 
 def build_sim_data(alt_km):
     return {
-        "sigma_N": 1.0,
-        "sigma_T": 1.0,
+        "sigma_N": 0.8,
+        "sigma_T": 0.5,
         "T_wall": 300.0,
         "spec_srp": 0.2,
         "diffuse_srp": 0.6,
@@ -67,7 +67,7 @@ def _run_ann_seed(args):
               'desc': f'ANN s{seed_idx} {sim_data["alt_km"]:.0f}km'}
     t0 = time.time()
     t_a, y_a = propagate_rk4(attitude_derivatives, state0, 0, duration_s,
-                              dt, params, save_every)
+                              dt, params, save_every, quat_idx=slice(0, 4))
     elapsed = time.time() - t0
     save_result(out_dir, f'ann_seed_{seed_idx}', t_a, y_a, elapsed)
     return seed_idx, elapsed
@@ -98,7 +98,7 @@ def run_altitude(alt_km, dt, duration_s, save_every, mesh, meta):
                  'desc': f'GT {alt_km}km'}
     t0 = time.time()
     t_gt, y_gt = propagate_rk4(attitude_derivatives, state0, 0, duration_s,
-                                dt, params_gt, save_every)
+                                dt, params_gt, save_every, quat_idx=slice(0, 4))
     save_result(out_dir, 'ground_truth', t_gt, y_gt, time.time() - t0)
 
     # 2. N-plate
@@ -110,7 +110,7 @@ def run_altitude(alt_km, dt, duration_s, save_every, mesh, meta):
                  'desc': f'Nplate {alt_km}km'}
     t0 = time.time()
     t_np, y_np = propagate_rk4(attitude_derivatives, state0, 0, duration_s,
-                                dt, params_np, save_every)
+                                dt, params_np, save_every, quat_idx=slice(0, 4))
     save_result(out_dir, 'nplate', t_np, y_np, time.time() - t0)
 
     # 3. ANN — 5 seeds in parallel

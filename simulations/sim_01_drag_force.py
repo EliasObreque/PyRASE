@@ -41,8 +41,8 @@ def circular_state(alt_km):
 
 def build_sim_data(alt_km):
     return {
-        "sigma_N": 1.0,
-        "sigma_T": 1.0,
+        "sigma_N": 0.8,
+        "sigma_T": 0.5,
         "T_wall": 300.0,
         "spec_srp": 0.2,
         "diffuse_srp": 0.6,

@@ -153,7 +153,7 @@ def test_nplate_drag(meta):
     from core.drag_models import compute_analytical_nplate_step
 
     sim_data = {
-        "sigma_N": 1.0, "sigma_T": 1.0, "T_wall": 300.0,
+        "sigma_N": 0.8, "sigma_T": 0.5, "T_wall": 300.0,
         "alt_km": 350, "time_str": "2015-01-19 00:00:00",
         "spec_srp": 0.2, "diffuse_srp": 0.6,
     }
@@ -201,7 +201,7 @@ def test_short_propagation(mesh, meta):
     state0 = np.array([a, 0, 0, 0, v, 0.0])
 
     sim_data = {
-        "sigma_N": 1.0, "sigma_T": 1.0, "T_wall": 300.0,
+        "sigma_N": 0.8, "sigma_T": 0.5, "T_wall": 300.0,
         "spec_srp": 0.2, "diffuse_srp": 0.6,
         "alt_km": alt_km, "time_str": "2015-01-19 00:00:00",
         "v_inf": v, "jd": 2457041.5,
@@ -245,7 +245,7 @@ def test_attitude_propagation(mesh, meta):
     state0 = np.array([1.0, 0, 0, 0, 0.01, 0, 0])  # small omega_x
 
     sim_data = {
-        "sigma_N": 1.0, "sigma_T": 1.0, "T_wall": 300.0,
+        "sigma_N": 0.8, "sigma_T": 0.5, "T_wall": 300.0,
         "spec_srp": 0.2, "diffuse_srp": 0.6,
         "alt_km": 350, "time_str": "2015-01-19 00:00:00",
         "v_inf": 7500, "jd": 2457041.5,
