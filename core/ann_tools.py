@@ -210,7 +210,7 @@ def quantile_scale_outputs(train_df, val_df, test_df, col_out):
 
 
 def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed=42,
-                               normalization='minmax', threshold=None):
+                               normalization='minmax', threshold=None, verbose=True):
     """
     Complete pipeline with choice of normalization
 
@@ -221,13 +221,15 @@ def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed
         seed: Random seed
         normalization: 'minmax' ([-1,1]), 'maxabs' (scale by max|x|), 'zscore' (standard),
                       'quantile' (uniform distribution), or 'none'
+        verbose: If False, suppress progress/info prints
     """
     # 1. Convert to DataFrame
     df = prepare_dataframe(data_mesh)
 
     # 2. Non-dimensionalize
     df = factor_targets(df, data_mesh['sim_data'])
-    print("-----------------------------------", output_type )
+    if verbose:
+        print("-----------------------------------", output_type)
     # 3. Select outputs
     if output_type == 'drag_f':
         col_out = COL_OUT_DRAG_F
@@ -245,7 +247,8 @@ def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed
         col_out = COL_OUT_ALL
     else:
         raise ValueError("output_type must be 'drag', 'srp', or 'all'")
-    print("-----------------------------------", col_out )
+    if verbose:
+        print("-----------------------------------", col_out)
     # 4. Split FIRST
     train_df, tmp = train_test_split(df, test_size=0.30, random_state=seed)
     val_df, test_df = train_test_split(tmp, test_size=0.5, random_state=seed)
@@ -265,39 +268,44 @@ def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed
 
         # Report filtering results
         removed = original_train_size - len(train_df)
-        print(f"\n=== Threshold Filtering (training set only) ===")
-        print(f"Threshold: {threshold}")
-        print(f"Original training samples: {original_train_size}")
-        print(f"Samples removed: {removed} ({100 * removed / original_train_size:.1f}%)")
-        print(f"Remaining training samples: {len(train_df)}")
-        print(f"Validation samples (unchanged): {len(val_df)}")
-        print(f"Test samples (unchanged): {len(test_df)}")
-        print("=" * 50)
+        if verbose:
+            print(f"\n=== Threshold Filtering (training set only) ===")
+            print(f"Threshold: {threshold}")
+            print(f"Original training samples: {original_train_size}")
+            print(f"Samples removed: {removed} ({100 * removed / original_train_size:.1f}%)")
+            print(f"Remaining training samples: {len(train_df)}")
+            print(f"Validation samples (unchanged): {len(val_df)}")
+            print(f"Test samples (unchanged): {len(test_df)}")
+            print("=" * 50)
 
     # 5. Normalize using training stats only
     if normalization == 'minmax':
         train_df, val_df, test_df, scaler = minmax_scale_outputs(
             train_df, val_df, test_df, col_out
         )
-        print(f"Applied Min-Max normalization to [-1, 1]")
+        if verbose:
+            print(f"Applied Min-Max normalization to [-1, 1]")
 
     elif normalization == 'maxabs':
         train_df, val_df, test_df, scaler = maxabs_scale_outputs(
             train_df, val_df, test_df, col_out
         )
-        print(f"Applied Max-Abs normalization (divide by max|x|)")
+        if verbose:
+            print(f"Applied Max-Abs normalization (divide by max|x|)")
 
     elif normalization == 'zscore':
         train_df, val_df, test_df, scaler = zscale_outputs(
             train_df, val_df, test_df, col_out
         )
-        print(f"Applied Z-score normalization")
+        if verbose:
+            print(f"Applied Z-score normalization")
 
     elif normalization == 'quantile':
         train_df, val_df, test_df, scaler = quantile_scale_outputs(
             train_df, val_df, test_df, col_out
         )
-        print(f"Applied Quantile normalization (uniform distribution)")
+        if verbose:
+            print(f"Applied Quantile normalization (uniform distribution)")
 
     elif normalization == "none":
         scaler = None
@@ -305,10 +313,10 @@ def prepare_data_for_training(data_mesh, output_type='drag', batch_size=32, seed
         raise ValueError("normalization must be 'minmax', 'maxabs', 'zscore', 'quantile', or 'none'")
 
 
-    # Print normalization statistics
-    print(f"\nNormalized output ranges:")
-    for col in col_out:
-        print(f"  {col}: [{train_df[col].min():.3f}, {train_df[col].max():.3f}]")
+    if verbose:
+        print(f"\nNormalized output ranges:")
+        for col in col_out:
+            print(f"  {col}: [{train_df[col].min():.3f}, {train_df[col].max():.3f}]")
 
     # 6. Create loaders
     train_loader, val_loader, test_loader, vX, vY, tX, tY = make_loaders(
@@ -409,13 +417,8 @@ def run_train_batch(model, train_loader, val_loader, epochs, lr, weight_decay=0.
     best = np.inf
     best_state = None
     no_improve = 0
-    best_epoch = 0
 
-    print(f"Training on {len(train_loader.dataset)} samples with batch size {train_loader.batch_size}")
-    print(f"Validation on {len(val_loader.dataset)} samples")
-    print(f"Total batches per epoch: {len(train_loader)}")
-
-    for ep in tqdm(range(epochs), desc="Training"):
+    for ep in range(epochs):
         # ==================== TRAINING ====================
         model.train()
         train_loss = 0.0
@@ -462,26 +465,14 @@ def run_train_batch(model, train_loader, val_loader, epochs, lr, weight_decay=0.
             best = avg_val_loss
             best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
             no_improve = 0
-            best_epoch = ep + 1
         else:
             no_improve += 1
             if no_improve >= patience:
-                print(f"\nEarly stopping at epoch {ep+1}")
-                print(f"Best validation loss: {best:.6f} at epoch {best_epoch}")
                 break
-
-        # ==================== LOGGING ====================
-        if (ep + 1) % 10 == 0 or ep == 0:
-            print(f"\nEpoch {ep+1}/{epochs}:")
-            print(f"  Train Loss: {avg_train_loss:.6f}")
-            print(f"  Val Loss:   {avg_val_loss:.6f}")
-            print(f"  Best Val:   {best:.6f} (epoch {best_epoch})")
-            print(f"  No improve: {no_improve}/{patience}")
 
     # Load best model
     if best_state is not None:
         model.load_state_dict(best_state)
-        print(f"\nLoaded best model from epoch {best_epoch}")
 
     return model, best, train_losses, val_losses
 

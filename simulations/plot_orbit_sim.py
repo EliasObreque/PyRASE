@@ -138,6 +138,7 @@ def plot_position_error(results, save_dir):
     ax.set_xlabel('Time [min]')
     ax.set_ylabel('Position Error [m]')
     ax.legend(loc='best')
+    ax.set_yscale("log")
     ax.grid(True, alpha=0.3)
     plt.tight_layout()
     plt.show()

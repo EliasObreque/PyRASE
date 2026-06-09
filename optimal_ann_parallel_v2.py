@@ -318,7 +318,8 @@ def train_single_config(config_dict, output_type, seed, epochs):
         batch_size=config_dict['batch'],
         seed=SPLIT_SEED,
         normalization='minmax',
-        threshold=THRESHOLD_VALUE
+        threshold=THRESHOLD_VALUE,
+        verbose=False,
     )
     train_loader, val_loader, test_loader, vX, vY, tX, tY, scaler, col_out = res_data
 
@@ -625,7 +626,8 @@ def process_state_results(results_df, state, out_dir):
     loaded = load_ann_model(model_path, device=str(DEVICE))
     res_data = prepare_data_for_training(
         data_mesh, output_type=state, batch_size=int(best['batch']),
-        seed=SPLIT_SEED, normalization='minmax', threshold=THRESHOLD_VALUE
+        seed=SPLIT_SEED, normalization='minmax', threshold=THRESHOLD_VALUE,
+        verbose=False,
     )
     tX, tY = res_data[5], res_data[6]
     evaluate_and_save_predictions(
