@@ -147,13 +147,21 @@ def _build_6u_deploy():
     mass_6u = 12.0  # kg
     I_body, com_m = _compute_composite_inertia_6u(mass_6u)
 
+    # Faces in SI (m², m) for orbit_propagation — no unit conversion needed downstream
+    nplate_faces_m = [
+        {"normal": f["normal"].copy(), "area": f["area"] * 1e-6, "pos": f["pos"] * 1e-3}
+        for f in nplate_faces
+    ]
+
     meta = {
         "lx": 200,
         "ly": 700,
         "lz": 300,
-        "A_ref": 200 * 300,  # front face, mm^2
+        "A_ref": 200 * 300,        # front face, mm^2 (mesh units)
+        "A_ref_m2": 200 * 300e-6,   # front face, m^2 (SI)
         "mass": mass_6u,
-        "nplate_faces": nplate_faces,
+        "nplate_faces": nplate_faces,      # mm units (for validation scripts)
+        "nplate_faces_m": nplate_faces_m,  # SI units (for propagation)
         "I_body": I_body,    # kg*m^2, about CoM
         "com_mm": com_m * 1e3,  # CoM in mm (mesh units)
         "com_m": com_m,         # CoM in meters

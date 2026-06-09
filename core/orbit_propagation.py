@@ -303,20 +303,20 @@ def orbital_derivatives(t, state, params):
 # ==========================
 
 def propagate_orbit(state0, t_span, params, method='RK45', rtol=1e-9, atol=1e-12,
-                    show_progress=True, desc="Propagating orbit"):
+                    show_progress=True, desc="Propagating orbit", deriv_fn=None):
     """
-    Propagate orbit with specified perturbations
-    RK45, DOP853
+    Propagate orbit/attitude with specified perturbations using adaptive solve_ivp.
+
     Parameters:
     -----------
-    state0 : np.ndarray (6,)
-        Initial state [x, y, z, vx, vy, vz] [m, m/s]
+    state0 : np.ndarray
+        Initial state vector [m, m/s] or [q, omega]
     t_span : tuple
         (t0, tf) in seconds
     params : dict
         Propagation parameters
     method : str
-        Integration method
+        Integration method (RK45, DOP853, etc.)
     rtol : float
         Relative tolerance
     atol : float
@@ -325,32 +325,30 @@ def propagate_orbit(state0, t_span, params, method='RK45', rtol=1e-9, atol=1e-12
         If True, display tqdm progress bar
     desc : str
         Description for progress bar
+    deriv_fn : callable or None
+        Derivatives function f(t, state, params). Defaults to orbital_derivatives.
 
     Returns:
     --------
     solution : OdeResult
         Integration result
     """
+    if deriv_fn is None:
+        deriv_fn = orbital_derivatives
+
     if show_progress:
-        # Create progress bar wrapper
         pbar = tqdm(total=100, desc=desc, unit='%', ncols=100,
                     bar_format='{l_bar}{bar}| {n:.1f}/{total:.0f}% [{elapsed}<{remaining}]')
 
-        # Track last update time to avoid too many updates
         last_update = {'t': t_span[0], 'pbar_value': 0}
 
         def derivatives_with_progress(t, state):
-            """Wrapper to update progress bar"""
-            # Update progress bar
             progress = (t - t_span[0]) / (t_span[1] - t_span[0]) * 100
-
-            # Only update if progress increased by at least 0.5%
             if progress - last_update['pbar_value'] >= 0.5:
                 pbar.n = progress
                 pbar.refresh()
                 last_update['pbar_value'] = progress
-
-            return orbital_derivatives(t, state, params)
+            return deriv_fn(t, state, params)
 
         try:
             sol = solve_ivp(
@@ -367,9 +365,8 @@ def propagate_orbit(state0, t_span, params, method='RK45', rtol=1e-9, atol=1e-12
         finally:
             pbar.close()
     else:
-        # No progress bar
         sol = solve_ivp(
-            orbital_derivatives,
+            deriv_fn,
             t_span,
             state0,
             args=(params,),

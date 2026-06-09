@@ -2,6 +2,10 @@
 """
 Simulation 04: SRP Torque — Attitude Propagation (fixed circular orbit, no GG)
 
+All inputs to orbit_propagation are in SI (m, m², N·m).
+GT mesh converted to meters at load time.
+N-plate faces in SI from satellite_geometries.
+
 Compares: Ground Truth (ray-tracing) vs N-plate vs ANN (5 seeds)
 Altitudes: 500, 1000, 1500 km
 No spherical model (sphere torque = 0 by symmetry).
@@ -27,7 +31,6 @@ ALTITUDES_KM = [500, 1000, 1500]
 N_SEEDS = 5
 OPT_BASE = "results/optimization/cubesat_6u_deploy_data_500_sample_20000"
 RESULT_DIR = "results/simulations/sim_04_srp_torque"
-UNIT_TORQUE = 1e-9
 
 
 def initial_attitude():
@@ -97,7 +100,7 @@ def _run_ann_seed(args):
 def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
     state0 = initial_attitude()
     sim_data = build_sim_data(alt_km)
-    out_dir = os.path.join(RESULT_DIR, f"{alt_km}km")
+    out_dir = os.path.join(RESULT_DIR, f"{int(alt_km)}km")
 
     base_params = {
         'mass': meta['mass'],
@@ -106,7 +109,6 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
         'include_drag': False,
         'include_srp': True,
         'include_gg': False,
-        'unit_torque': UNIT_TORQUE,
     }
 
     # 1. Ground Truth
@@ -119,7 +121,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
     # 2. N-plate
     print(f"  [N-plate] alt={alt_km} km")
     run_model({**base_params, 'model_type': 'nplate',
-               'nplate_faces': meta['nplate_faces'], 'sim_data': sim_data.copy()},
+               'nplate_faces': meta['nplate_faces_m'], 'sim_data': sim_data.copy()},
               state0, duration_s, output_dt, out_dir, 'nplate',
               f'Nplate {alt_km}km', method, rtol, atol)
 
@@ -159,7 +161,8 @@ def main():
     print(f"  Altitudes: {args.altitudes}")
 
     mesh, meta = get_sat("6u_deploy")
-    print(f"  Mesh: {mesh.n_cells} cells, I_diag: {np.diag(meta['I_body'])}")
+    mesh.points = mesh.points * 1e-3
+    print(f"  Mesh: {mesh.n_cells} cells (converted to m), I_diag: {np.diag(meta['I_body'])}")
 
     for alt_km in args.altitudes:
         print(f"\n{'='*60}")

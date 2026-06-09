@@ -2,8 +2,7 @@
 """
 Simulation 03: SRP Force — Orbit Propagation (no J2, no attitude)
 
-Compares: Ground Truth (ray-tracing) vs N-plate vs Spherical vs ANN (5 seeds)
-Altitudes: 500, 1000, 1500 km
+All inputs to orbit_propagation are in SI (m, m², N).
 """
 import sys
 import os
@@ -24,7 +23,6 @@ ALTITUDES_KM = [500, 1000, 1500]
 N_SEEDS = 5
 OPT_BASE = "results/optimization/cubesat_6u_deploy_data_500_sample_20000"
 RESULT_DIR = "results/simulations/sim_03_srp_force"
-UNIT_FORCE = 1e-6
 
 
 def circular_state(alt_km):
@@ -92,38 +90,33 @@ def _run_ann_seed(args):
 def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
     state0 = circular_state(alt_km)
     sim_data = build_sim_data(alt_km)
-    out_dir = os.path.join(RESULT_DIR, f"{alt_km}km")
+    out_dir = os.path.join(RESULT_DIR, f"{int(alt_km)}km")
 
     base_params = {
         'mass': meta['mass'],
-        'A_ref': meta['A_ref'],
+        'A_ref': meta['A_ref_m2'],
         'include_drag': False,
         'include_srp': True,
         'include_j2': False,
-        'unit_force': UNIT_FORCE,
     }
 
-    # 1. Ground Truth
     print(f"\n  [GT] alt={alt_km} km")
     run_model({**base_params, 'model_type': 'ground_truth', 'mesh': mesh,
                'res_x': 500, 'res_y': 500, 'sim_data': sim_data.copy()},
               state0, duration_s, output_dt, out_dir, 'ground_truth',
               f'GT {alt_km}km', method, rtol, atol)
 
-    # 2. N-plate
     print(f"  [N-plate] alt={alt_km} km")
     run_model({**base_params, 'model_type': 'nplate',
-               'nplate_faces': meta['nplate_faces'], 'sim_data': sim_data.copy()},
+               'nplate_faces': meta['nplate_faces_m'], 'sim_data': sim_data.copy()},
               state0, duration_s, output_dt, out_dir, 'nplate',
               f'Nplate {alt_km}km', method, rtol, atol)
 
-    # 3. Spherical
     print(f"  [Spherical] alt={alt_km} km")
     run_model({**base_params, 'model_type': 'spherical', 'sim_data': sim_data.copy()},
               state0, duration_s, output_dt, out_dir, 'spherical',
               f'Sph {alt_km}km', method, rtol, atol)
 
-    # 4. ANN — 5 seeds in parallel
     print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds")
     seed_args = []
     for s in range(N_SEEDS):
@@ -141,10 +134,10 @@ def main():
     parser = argparse.ArgumentParser(description="Sim 03: SRP Force Orbit Propagation")
     parser.add_argument('--duration', type=float, default=1440,
                         help='Duration in minutes (default: 1440 = 24h)')
-    parser.add_argument('--output-dt', type=float, default=0.5,
-                        help='Output cadence in seconds (default: 0.5)')
-    parser.add_argument('--method', type=str, default='RK45',
-                        help='Integration method (default: RK45)')
+    parser.add_argument('--output-dt', type=float, default=1.0,
+                        help='Output cadence in seconds (default: 1.0)')
+    parser.add_argument('--method', type=str, default='DOP853',
+                        help='Integration method (default: DOP853)')
     parser.add_argument('--rtol', type=float, default=1e-10,
                         help='Relative tolerance (default: 1e-10)')
     parser.add_argument('--atol', type=float, default=1e-12,
@@ -159,7 +152,8 @@ def main():
     print(f"  Altitudes: {args.altitudes}")
 
     mesh, meta = get_sat("6u_deploy")
-    print(f"  Mesh: {mesh.n_cells} cells, mass: {meta['mass']} kg")
+    mesh.points = mesh.points * 1e-3
+    print(f"  Mesh: {mesh.n_cells} cells (converted to m), mass: {meta['mass']} kg")
 
     for alt_km in args.altitudes:
         print(f"\n{'='*60}")

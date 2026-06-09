@@ -32,8 +32,9 @@ def test_satellite_geometries():
     mesh, meta = get_sat("6u_deploy")
     check("mesh loads", mesh is not None)
     check("mesh has cells", mesh.n_cells > 0, f"n_cells={mesh.n_cells}")
-    check("nplate_faces in meta", 'nplate_faces' in meta)
-    check("18 faces", len(meta['nplate_faces']) == 18, f"got {len(meta['nplate_faces'])}")
+    check("nplate_faces_m in meta", 'nplate_faces_m' in meta)
+    check("18 faces", len(meta['nplate_faces_m']) == 18, f"got {len(meta['nplate_faces_m'])}")
+    check("A_ref_m2 in meta", 'A_ref_m2' in meta)
     check("I_body in meta", 'I_body' in meta)
     check("I_body shape", meta['I_body'].shape == (3, 3))
     check("I_body symmetric", np.allclose(meta['I_body'], meta['I_body'].T, atol=1e-12))
@@ -45,13 +46,13 @@ def test_satellite_geometries():
     print(f"  I diag: [{I[0,0]:.4f}, {I[1,1]:.4f}, {I[2,2]:.4f}] kg·m²")
     print(f"  CoM: {meta['com_m']} m")
 
-    # Face areas should sum to total surface area
-    total_area = sum(f['area'] for f in meta['nplate_faces'])
-    body_area = 2*(200*100 + 200*300 + 100*300)  # 6 faces
-    panel_area = 2 * (2*(192*300) + 2*(4*300) + 2*(192*4))  # 2 panels, 6 faces each
+    # Face areas (SI) should sum to total surface area in m²
+    total_area = sum(f['area'] for f in meta['nplate_faces_m'])
+    body_area = 2*(200*100 + 200*300 + 100*300) * 1e-6  # 6 faces, mm² -> m²
+    panel_area = 2 * (2*(192*300) + 2*(4*300) + 2*(192*4)) * 1e-6
     expected = body_area + panel_area
-    check("total face area", abs(total_area - expected) < 1,
-          f"got {total_area:.0f}, expected {expected:.0f}")
+    check("total face area (SI)", abs(total_area - expected) < 1e-6,
+          f"got {total_area:.6f}, expected {expected:.6f}")
     return mesh, meta
 
 
@@ -159,7 +160,7 @@ def test_nplate_drag(meta):
     }
 
     v_body = np.array([0, 0, -7500.0])  # flow in -z
-    F, T = compute_analytical_nplate_step(v_body, sim_data, meta['nplate_faces'])
+    F, T = compute_analytical_nplate_step(v_body, sim_data, meta['nplate_faces_m'])
 
     check("F is finite", np.all(np.isfinite(F)))
     check("T is finite", np.all(np.isfinite(T)))
@@ -172,7 +173,7 @@ def test_nplate_drag(meta):
 
     # Rotate flow to +x: should hit +x face of body + panel edges
     v_body_x = np.array([7500.0, 0, 0])
-    Fx, Tx = compute_analytical_nplate_step(v_body_x, sim_data, meta['nplate_faces'])
+    Fx, Tx = compute_analytical_nplate_step(v_body_x, sim_data, meta['nplate_faces_m'])
     check("Fx > 0 for +x flow", Fx[0] > 0, f"Fx={Fx}")
 
 
@@ -183,7 +184,7 @@ def test_nplate_srp(meta):
     sim_data = {"spec_srp": 0.2, "diffuse_srp": 0.6}
 
     sun_dir = np.array([1.0, 0, 0])  # sun from +x
-    F, T = compute_analytical_nplate_srp_step(sun_dir, sim_data, meta['nplate_faces'])
+    F, T = compute_analytical_nplate_srp_step(sun_dir, sim_data, meta['nplate_faces_m'])
 
     check("F_srp is finite", np.all(np.isfinite(F)))
     check("F_srp_x > 0 (pushed by sun)", F[0] > 0, f"F={F}")
@@ -209,10 +210,9 @@ def test_short_propagation(mesh, meta):
 
     # N-plate
     params_np = {
-        'model_type': 'nplate', 'mass': 12.0, 'A_ref': 60000,
-        'nplate_faces': meta['nplate_faces'],
+        'model_type': 'nplate', 'mass': 12.0, 'A_ref': meta['A_ref_m2'],
+        'nplate_faces': meta['nplate_faces_m'],
         'include_drag': True, 'include_srp': False, 'include_j2': False,
-        'unit_force': 1e-6,
         'sim_data': sim_data.copy(),
         'desc': 'Nplate test',
     }
@@ -223,9 +223,8 @@ def test_short_propagation(mesh, meta):
 
     # Spherical
     params_sp = {
-        'model_type': 'spherical', 'mass': 12.0, 'A_ref': 60000,
+        'model_type': 'spherical', 'mass': 12.0, 'A_ref': meta['A_ref_m2'],
         'include_drag': True, 'include_srp': False, 'include_j2': False,
-        'unit_force': 1e-6,
         'sim_data': sim_data.copy(),
         'desc': 'Sph test',
     }
@@ -254,9 +253,8 @@ def test_attitude_propagation(mesh, meta):
     params = {
         'model_type': 'nplate', 'mass': 12.0,
         'I_body': meta['I_body'], 'alt_km': 350,
-        'nplate_faces': meta['nplate_faces'],
+        'nplate_faces': meta['nplate_faces_m'],
         'include_drag': True, 'include_srp': False, 'include_gg': False,
-        'unit_torque': 1e-9,
         'sim_data': sim_data.copy(),
         'desc': 'Att test',
     }

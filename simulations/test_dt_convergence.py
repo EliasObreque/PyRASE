@@ -66,12 +66,11 @@ def run_orbit_convergence(mesh, meta):
         params = {
             'model_type': 'nplate',
             'mass': meta['mass'],
-            'A_ref': meta['A_ref'],
-            'nplate_faces': meta['nplate_faces'],
+            'A_ref': meta['A_ref_m2'],
+            'nplate_faces': meta['nplate_faces_m'],
             'include_drag': True,
             'include_srp': False,
             'include_j2': False,
-            'unit_force': 1e-6,
             'sim_data': sim_data,
             'desc': f'Orbit dt={dt}',
         }
@@ -97,11 +96,10 @@ def run_attitude_convergence(mesh, meta):
             'mass': meta['mass'],
             'I_body': meta['I_body'],
             'alt_km': ALT_KM,
-            'nplate_faces': meta['nplate_faces'],
+            'nplate_faces': meta['nplate_faces_m'],
             'include_drag': True,
             'include_srp': False,
             'include_gg': False,
-            'unit_torque': 1e-9,
             'sim_data': sim_data,
             'desc': f'Att dt={dt}',
         }
