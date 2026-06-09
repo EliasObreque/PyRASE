@@ -67,8 +67,8 @@ THRESHOLD_VALUE = None
 # HYPERPARAMETER GRID
 # ==========================
 
-LAYERS_LIST = [3, 4, 5, 6, 7, 8]
-HIDDEN_LIST = [3, 4, 5, 6, 7, 8]
+LAYERS_LIST = [4, 6, 8]
+HIDDEN_LIST = [4, 8, 12, 16, 24]
 ACT_LIST = ["tanh"]
 LR_LIST = [1e-2, 1e-3]
 BATCH_LIST = [64, 128]
@@ -78,8 +78,8 @@ SPLIT_SEED = 42
 SEEDS = [0, 1, 2, 3, 4]
 
 # Training parameters
-EPOCHS = 500
-PATIENCE = int(min(50, EPOCHS * 0.1))
+EPOCHS = 1000
+PATIENCE = int(min(100, EPOCHS * 0.1))
 WEIGHT_DECAY = 1e-4
 
 # Parallelization settings
@@ -217,29 +217,91 @@ def compute_metrics(model, X, Y, scaler):
     return {'mse': mse, 'mae': mae, 'rmse': rmse, 'r2': r2}
 
 
-def save_test_prediction_plot(model, tX, tY, scaler, state, save_path):
-    """Scatter of predicted vs true on the test set (best config / best seed)"""
-    P, Yt, _ = get_predictions_unscaled(model, tX, tY, scaler, device=DEVICE)
-    names = ['Fx', 'Fy', 'Fz'] if state.endswith('_f') else ['Tx', 'Ty', 'Tz']
-    n = P.shape[1]
-    fig, axes = plt.subplots(1, n, figsize=(min(10, 3.0 * n), 3.2))
-    if n == 1:
+def evaluate_and_save_predictions(model, tX, tY, scaler, config_dir, model_type, dataset_name='predictions'):
+    """Evaluate model and save prediction plots with R² score"""
+
+    model.eval()
+
+    P_test, Y_test, X_test = get_predictions_unscaled(
+        model, tX, tY, scaler, normalization='minmax', device=DEVICE
+    )
+
+    if 'f' in model_type:
+        output_names = ['Fx', 'Fy', 'Fz']
+    elif 't' in model_type:
+        output_names = ['Tx', 'Ty', 'Tz']
+    else:
+        output_names = [f'Output_{i}' for i in range(P_test.shape[1])]
+
+    ss_res = np.sum((Y_test - P_test) ** 2)
+    ss_tot = np.sum((Y_test - np.mean(Y_test, axis=0)) ** 2)
+    r2_score = 1 - (ss_res / ss_tot)
+
+    n_outputs = P_test.shape[1]
+    fig, axes = plt.subplots(1, n_outputs, figsize=(5 * n_outputs, 4))
+
+    if n_outputs == 1:
         axes = [axes]
-    for i, (ax, nm) in enumerate(zip(axes, names)):
-        ax.scatter(Yt[:, i], P[:, i], alpha=0.5, s=20)
-        lo = min(Yt[:, i].min(), P[:, i].min())
-        hi = max(Yt[:, i].max(), P[:, i].max())
-        ax.plot([lo, hi], [lo, hi], 'r--', linewidth=2)
-        ss_res = np.sum((Yt[:, i] - P[:, i]) ** 2)
-        ss_tot = np.sum((Yt[:, i] - np.mean(Yt[:, i])) ** 2)
-        r2_i = 1 - (ss_res / ss_tot)
-        ax.set_xlabel(f'True {nm}')
-        ax.set_ylabel(f'Pred {nm}')
-        ax.set_title(f'{nm} (R2={r2_i:.4f})', fontweight='bold')
+
+    for i, (ax, name) in enumerate(zip(axes, output_names)):
+        ax.scatter(Y_test[:, i], P_test[:, i], alpha=0.5, s=20)
+
+        min_val = min(Y_test[:, i].min(), P_test[:, i].min())
+        max_val = max(Y_test[:, i].max(), P_test[:, i].max())
+        ax.plot([min_val, max_val], [min_val, max_val], 'r--', linewidth=2, label='Perfect')
+
+        ss_res_i = np.sum((Y_test[:, i] - P_test[:, i]) ** 2)
+        ss_tot_i = np.sum((Y_test[:, i] - np.mean(Y_test[:, i])) ** 2)
+        r2_i = 1 - (ss_res_i / ss_tot_i)
+
+        ax.set_xlabel(f'True {name}')
+        ax.set_ylabel(f'Predicted {name}')
+        ax.set_title(f'{name} (R²={r2_i:.4f})', fontweight='bold')
+        ax.legend()
         ax.grid(True, alpha=0.3)
+
     plt.tight_layout()
-    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+
+    dataset_title_map = {
+        'train_predictions': 'Training Dataset',
+        'val_predictions': 'Validation Dataset',
+        'test_predictions': 'Test Dataset',
+        'best_config_test_predictions': 'Best Config - Test Dataset',
+        'predictions': 'Predictions'
+    }
+    main_title = dataset_title_map.get(dataset_name, dataset_name.replace('_', ' ').title())
+    fig.suptitle(main_title, fontweight='bold', y=1.02)
+
+    plot_path = os.path.join(config_dir, f'{dataset_name}.png')
+    plt.savefig(plot_path, dpi=300, bbox_inches='tight')
     plt.close()
+
+    mse = np.mean((P_test - Y_test) ** 2)
+    mae = np.mean(np.abs(P_test - Y_test))
+    rmse = np.sqrt(mse)
+
+    per_output_metrics = []
+    for i in range(n_outputs):
+        mse_i = np.mean((P_test[:, i] - Y_test[:, i]) ** 2)
+        mae_i = np.mean(np.abs(P_test[:, i] - Y_test[:, i]))
+        rmse_i = np.sqrt(mse_i)
+
+        ss_res_i = np.sum((Y_test[:, i] - P_test[:, i]) ** 2)
+        ss_tot_i = np.sum((Y_test[:, i] - np.mean(Y_test[:, i])) ** 2)
+        r2_i = 1 - (ss_res_i / ss_tot_i)
+
+        per_output_metrics.append({
+            'output': output_names[i],
+            'mse': float(mse_i),
+            'mae': float(mae_i),
+            'rmse': float(rmse_i),
+            'r2': float(r2_i)
+        })
+
+    return {
+        'overall': {'mse': float(mse), 'mae': float(mae), 'rmse': float(rmse), 'r2': float(r2_score)},
+        'per_output': per_output_metrics
+    }
 
 
 def train_single_config(config_dict, output_type, seed, epochs):
@@ -355,6 +417,19 @@ def process_single_configuration(args):
             save_training_curves(
                 train_losses, val_losses,
                 os.path.join(seed_dir, 'training_curves.png')
+            )
+
+            evaluate_and_save_predictions(
+                model, train_X, train_Y, scaler,
+                seed_dir, state, dataset_name='train_predictions'
+            )
+            evaluate_and_save_predictions(
+                model, vX, vY, scaler,
+                seed_dir, state, dataset_name='val_predictions'
+            )
+            evaluate_and_save_predictions(
+                model, tX, tY, scaler,
+                seed_dir, state, dataset_name='test_predictions'
             )
 
             # Loss history for later overlay plots
@@ -553,9 +628,9 @@ def process_state_results(results_df, state, out_dir):
         seed=SPLIT_SEED, normalization='minmax', threshold=THRESHOLD_VALUE
     )
     tX, tY = res_data[5], res_data[6]
-    save_test_prediction_plot(
-        loaded['model'], tX, tY, loaded['scaler'], state,
-        os.path.join(out_dir, 'best_config_test_predictions.png')
+    evaluate_and_save_predictions(
+        loaded['model'], tX, tY, loaded['scaler'],
+        out_dir, state, dataset_name='best_config_test_predictions'
     )
 
     # Best config summary

@@ -221,7 +221,7 @@ def main():
 
     plot_altitude(results, args.data_dir)
     plot_position_error(results, args.data_dir)
-    plot_rsw_error(results, args.data_dir)
+    # plot_rsw_error(results, args.data_dir)
 
 
 if __name__ == '__main__':
