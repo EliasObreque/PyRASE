@@ -29,7 +29,7 @@ from collections import defaultdict
 # CONFIGURATION (edit if paths change)
 # ==========================
 
-SSH_HOST = "mndc5@higgs"  # uses your WSL ~/.ssh/config alias
+SSH_HOST = "mndc5@higgs"
 REMOTE_PATH = "/hpcfs/home/mndc5/ml-base-model-for-drag-and-srp/results/optimization"
 LOCAL_BASE = os.path.abspath("results/optimization")
 

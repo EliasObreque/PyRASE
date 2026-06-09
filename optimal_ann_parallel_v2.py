@@ -26,7 +26,7 @@ import matplotlib.pyplot as plt
 import matplotlib as mpl
 from tqdm import tqdm
 
-from core.ann_tools_v2 import (
+from core.ann_tools import (
     prepare_data_for_training,
     MLP,
     run_train_batch,

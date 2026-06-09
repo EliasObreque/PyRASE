@@ -289,10 +289,6 @@ def orbital_derivatives(t, state, params):
     elif model_type == "nominal_j2":
         a_pert = np.zeros(3)
 
-    # Unit conversion: mesh in mm -> areas in mm^2 -> force in Pa*mm^2
-    # Multiply by 1e-6 to convert to SI (N/kg = m/s^2)
-    a_pert *= params.get('unit_force', 1.0)
-
     # Total acceleration
     a_total = a_2body + a_j2 + a_pert
 
@@ -307,20 +303,20 @@ def orbital_derivatives(t, state, params):
 # ==========================
 
 def propagate_orbit(state0, t_span, params, method='RK45', rtol=1e-9, atol=1e-12,
-                    show_progress=True, desc="Propagating orbit", deriv_fn=None):
+                    show_progress=True, desc="Propagating orbit"):
     """
-    Propagate orbit with specified perturbations.
-
+    Propagate orbit with specified perturbations
+    RK45, DOP853
     Parameters:
     -----------
-    state0 : np.ndarray
-        Initial state vector
+    state0 : np.ndarray (6,)
+        Initial state [x, y, z, vx, vy, vz] [m, m/s]
     t_span : tuple
         (t0, tf) in seconds
     params : dict
         Propagation parameters
     method : str
-        Integration method (RK45, DOP853, etc.)
+        Integration method
     rtol : float
         Relative tolerance
     atol : float
@@ -329,31 +325,32 @@ def propagate_orbit(state0, t_span, params, method='RK45', rtol=1e-9, atol=1e-12
         If True, display tqdm progress bar
     desc : str
         Description for progress bar
-    deriv_fn : callable or None
-        Derivatives function with signature f(t, state, params) -> dstate.
-        Defaults to orbital_derivatives if None.
 
     Returns:
     --------
     solution : OdeResult
-        Integration result (with dense_output=True)
+        Integration result
     """
-    if deriv_fn is None:
-        deriv_fn = orbital_derivatives
-
     if show_progress:
+        # Create progress bar wrapper
         pbar = tqdm(total=100, desc=desc, unit='%', ncols=100,
                     bar_format='{l_bar}{bar}| {n:.1f}/{total:.0f}% [{elapsed}<{remaining}]')
 
-        last_update = {'pbar_value': 0}
+        # Track last update time to avoid too many updates
+        last_update = {'t': t_span[0], 'pbar_value': 0}
 
         def derivatives_with_progress(t, state):
+            """Wrapper to update progress bar"""
+            # Update progress bar
             progress = (t - t_span[0]) / (t_span[1] - t_span[0]) * 100
+
+            # Only update if progress increased by at least 0.5%
             if progress - last_update['pbar_value'] >= 0.5:
                 pbar.n = progress
                 pbar.refresh()
                 last_update['pbar_value'] = progress
-            return deriv_fn(t, state, params)
+
+            return orbital_derivatives(t, state, params)
 
         try:
             sol = solve_ivp(
@@ -370,8 +367,9 @@ def propagate_orbit(state0, t_span, params, method='RK45', rtol=1e-9, atol=1e-12
         finally:
             pbar.close()
     else:
+        # No progress bar
         sol = solve_ivp(
-            deriv_fn,
+            orbital_derivatives,
             t_span,
             state0,
             args=(params,),
@@ -537,7 +535,6 @@ def attitude_derivatives(t, state, params):
     I_body = params['I_body']
     model_type = params['model_type']
     sim_data = params['sim_data']
-    ut = params.get('unit_torque', 1.0)
 
     # Prescribed circular orbit
     alt_m = params['alt_km'] * 1000.0
@@ -571,16 +568,16 @@ def attitude_derivatives(t, state, params):
                 r_inout = v_body / v_mag
                 res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=0)
                 _, T_drag, _, _ = compute_ray_perturbation_step(res_prop, sim_data)
-                T_total += T_drag * ut
+                T_total += T_drag
         elif model_type == 'nplate':
             _, T_drag = compute_analytical_nplate_step(v_body, sim_data, params['nplate_faces'])
-            T_total += T_drag * ut
+            T_total += T_drag
         elif model_type == 'ann':
             ann_models = params['ann_models']
             device = params.get('device', 'cpu')
             q_dyn = get_dynamic_pressure(v_body, sim_data['alt_km'], sim_data['time_str'])
             T_drag = q_dyn * ann_predict_torque(v_body, ann_models.get('drag_t'), device)
-            T_total += T_drag * ut
+            T_total += T_drag
 
     if params.get('include_srp', False):
         sun_body = C_bi @ sun_dir_eci
@@ -590,20 +587,19 @@ def attitude_derivatives(t, state, params):
             res_y = params.get('res_y', 500)
             res_prop = compute_ray_tracing_fast_optimized(mesh, sun_body, res_x, res_y, verbose=0)
             _, _, _, T_srp = compute_ray_perturbation_step(res_prop, sim_data)
-            T_total += T_srp * ut
+            T_total += T_srp
         elif model_type == 'nplate':
             _, T_srp = compute_analytical_nplate_srp_step(sun_body, sim_data, params['nplate_faces'])
-            T_total += T_srp * ut
+            T_total += T_srp
         elif model_type == 'ann':
             ann_models = params['ann_models']
             device = params.get('device', 'cpu')
             P_SRP = 4.56e-6
             T_srp = P_SRP * ann_predict_torque(sun_body, ann_models.get('srp_t'), device)
-            T_total += T_srp * ut
+            T_total += T_srp
 
     if params.get('include_gg', False):
         r_body = C_bi @ (r_eci / np.linalg.norm(r_eci))
-        # GG torque is already in N·m (SI) — do NOT multiply by ut
         T_total += gravity_gradient_torque(r_body, I_body, np.linalg.norm(r_eci))
 
     # Euler equation: I * dw/dt = T - w x (I*w)
@@ -634,8 +630,6 @@ def coupled_derivatives(t, state, params):
     mass = params['mass']
     model_type = params['model_type']
     sim_data = params['sim_data']
-    uf = params.get('unit_force', 1.0)
-    ut = params.get('unit_torque', 1.0)
 
     # Two-body + J2
     a_2body = -MU_EARTH * r_eci / r_mag ** 3
@@ -667,21 +661,21 @@ def coupled_derivatives(t, state, params):
                 res_prop = compute_ray_tracing_fast_optimized(
                     mesh, r_inout, params.get('res_x', 500), params.get('res_y', 500), verbose=0)
                 F_d, T_d, _, _ = compute_ray_perturbation_step(res_prop, sim_data)
-                F_body += F_d * uf
-                T_body += T_d * ut
+                F_body += F_d
+                T_body += T_d
             elif model_type == 'nplate':
                 F_d, T_d = compute_analytical_nplate_step(v_body, sim_data, params['nplate_faces'])
-                F_body += F_d * uf
-                T_body += T_d * ut
+                F_body += F_d
+                T_body += T_d
             elif model_type == 'spherical':
                 F_drag = spherical_drag_force(v_eci, sim_data, params['A_ref'], mass)
-                F_body += C_bi @ (F_drag * uf)
+                F_body += C_bi @ F_drag
             elif model_type == 'ann':
                 ann_models = params['ann_models']
                 device = params.get('device', 'cpu')
                 q_dyn = get_dynamic_pressure(v_body, sim_data['alt_km'], sim_data['time_str'])
-                F_body += q_dyn * ann_predict_force(v_body, ann_models.get('drag_f'), device) * uf
-                T_body += q_dyn * ann_predict_torque(v_body, ann_models.get('drag_t'), device) * ut
+                F_body += q_dyn * ann_predict_force(v_body, ann_models.get('drag_f'), device)
+                T_body += q_dyn * ann_predict_torque(v_body, ann_models.get('drag_t'), device)
 
     if params.get('include_srp', False):
         sun_body = C_bi @ sun_dir_eci
@@ -690,26 +684,24 @@ def coupled_derivatives(t, state, params):
             res_prop = compute_ray_tracing_fast_optimized(
                 mesh, sun_body, params.get('res_x', 500), params.get('res_y', 500), verbose=0)
             _, _, F_s, T_s = compute_ray_perturbation_step(res_prop, sim_data)
-            F_body += F_s * uf
-            T_body += T_s * ut
+            F_body += F_s
+            T_body += T_s
         elif model_type == 'nplate':
             F_s, T_s = compute_analytical_nplate_srp_step(sun_body, sim_data, params['nplate_faces'])
-            F_body += F_s * uf
-            T_body += T_s * ut
+            F_body += F_s
+            T_body += T_s
         elif model_type == 'spherical':
             F_srp = spherical_srp_force(sun_dir_eci, sim_data, params['A_ref'])
-            F_body += C_bi @ (F_srp * uf)
+            F_body += C_bi @ F_srp
         elif model_type == 'ann':
             ann_models = params['ann_models']
             device = params.get('device', 'cpu')
             P_SRP = 4.56e-6
-            F_body += P_SRP * ann_predict_force(sun_body, ann_models.get('srp_f'), device) * uf
-            T_body += P_SRP * ann_predict_torque(sun_body, ann_models.get('srp_t'), device) * ut
+            F_body += P_SRP * ann_predict_force(sun_body, ann_models.get('srp_f'), device)
+            T_body += P_SRP * ann_predict_torque(sun_body, ann_models.get('srp_t'), device)
 
     if params.get('include_gg', False):
         r_body = C_bi @ (r_eci / r_mag)
-        # GG torque is already in N·m (SI) — do NOT multiply by ut
-        # (unlike aero torques which are in Pa·mm³ and need ut=1e-9)
         T_body += gravity_gradient_torque(r_body, I_body, r_mag)
 
     # Translational: force body -> ECI
