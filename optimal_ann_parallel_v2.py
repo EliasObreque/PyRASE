@@ -53,7 +53,7 @@ mpl.rcParams.update({
 # ==========================
 
 MAIN_FOLDER = "./results/data/"
-DATA_PATH = MAIN_FOLDER + "cubesat_6u_deploy_data_500_sample_20000"
+DATA_PATH = MAIN_FOLDER + "cubesat_6u_deploy_data_500_sample_50000"
 
 BASE_NAME_FILE = Path(DATA_PATH).stem
 
