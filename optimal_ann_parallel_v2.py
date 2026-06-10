@@ -512,7 +512,131 @@ def run_comprehensive_search_parallel(state, out_dir, epochs):
     if len(all_results) < total_configs:
         print(f"WARNING: {total_configs - len(all_results)} configurations failed")
 
-    return pd.DataFrame(all_results)
+    results_df = pd.DataFrame(all_results)
+    create_comparison_plots(results_df, out_dir)
+
+    return results_df
+
+
+def create_comparison_plots(results_df, out_dir):
+    """Create comprehensive comparison plots (UNCHANGED FROM ORIGINAL)"""
+
+    print("\n" + "=" * 70)
+    print("CREATING COMPARISON PLOTS")
+    print("=" * 70)
+
+    # 1. Config ID vs Loss
+    plt.figure(figsize=(8, 6))
+    x = results_df['config_id'].values
+    y_mean = results_df['val_loss_mean'].values
+    y_std = results_df['val_loss_std'].values
+
+    plt.errorbar(x, y_mean, yerr=y_std, fmt='o', capsize=3, alpha=0.7,
+                 markersize=5, linewidth=1)
+
+    best_idx = y_mean.argmin()
+    best_config_id = x[best_idx]
+    plt.scatter([best_config_id], [y_mean[best_idx]],
+                color='red', s=200, marker='*', zorder=5,
+                label=f'Best (Config {best_config_id})')
+
+    plt.xlabel('Configuration ID')
+    plt.ylabel('Validation Loss (mean ± std)')
+    plt.title('Configuration Performance Comparison', fontweight='bold')
+    plt.grid(True, alpha=0.3)
+    plt.legend()
+    plt.tight_layout()
+
+    plot1_path = os.path.join(out_dir, 'all_configs_comparison.png')
+    plt.savefig(plot1_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"Saved: {plot1_path}")
+
+    # 2. N_layers vs Loss
+    plt.figure(figsize=(8, 6))
+
+    for act in results_df['activation'].unique():
+        subset = results_df[results_df['activation'] == act]
+        grouped = subset.groupby('layers')['val_loss_mean'].agg(['mean', 'std'])
+        plt.errorbar(grouped.index, grouped['mean'], yerr=grouped['std'],
+                     marker='o', label=act, capsize=5, markersize=8, linewidth=2)
+
+    plt.xlabel('Number of Layers')
+    plt.ylabel('Validation Loss (mean ± std)')
+    plt.title('Network Depth vs Performance', fontweight='bold')
+    plt.legend(title='Activation')
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+
+    plot2_path = os.path.join(out_dir, 'layers_vs_loss.png')
+    plt.savefig(plot2_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"Saved: {plot2_path}")
+
+    # 3. N_neurons vs Loss
+    plt.figure(figsize=(8, 6))
+
+    for act in results_df['activation'].unique():
+        subset = results_df[results_df['activation'] == act]
+        grouped = subset.groupby('hidden')['val_loss_mean'].agg(['mean', 'std'])
+        plt.errorbar(grouped.index, grouped['mean'], yerr=grouped['std'],
+                     marker='s', label=act, capsize=5, markersize=8, linewidth=2)
+
+    plt.xlabel('Number of Neurons per Layer')
+    plt.ylabel('Validation Loss (mean ± std)')
+    plt.title('Network Width vs Performance', fontweight='bold')
+    plt.legend(title='Activation')
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+
+    plot3_path = os.path.join(out_dir, 'neurons_vs_loss.png')
+    plt.savefig(plot3_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"Saved: {plot3_path}")
+
+    # 4. Parameters vs Loss (Pareto plot)
+    plt.figure(figsize=(8, 6))
+
+    for act in results_df['activation'].unique():
+        subset = results_df[results_df['activation'] == act]
+        plt.scatter(subset['parameters'], subset['val_loss_mean'],
+                    alpha=0.7, s=80, label=act)
+
+    plt.xlabel('Number of Parameters')
+    plt.ylabel('Validation Loss')
+    plt.title('Model Complexity vs Performance', fontweight='bold')
+    plt.legend(title='Activation')
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+
+    plot4_path = os.path.join(out_dir, 'parameters_vs_loss.png')
+    plt.savefig(plot4_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"Saved: {plot4_path}")
+
+    # 5. Learning rate effect
+    plt.figure(figsize=(8, 6))
+
+    for act in results_df['activation'].unique():
+        subset = results_df[results_df['activation'] == act]
+        grouped = subset.groupby('lr')['val_loss_mean'].agg(['mean', 'std'])
+        plt.errorbar(grouped.index, grouped['mean'], yerr=grouped['std'],
+                     marker='D', label=act, capsize=5, markersize=8, linewidth=2)
+
+    plt.xlabel('Learning Rate')
+    plt.ylabel('Validation Loss (mean ± std)')
+    plt.title('Learning Rate vs Performance', fontweight='bold')
+    plt.xscale('log')
+    plt.legend(title='Activation')
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+
+    plot5_path = os.path.join(out_dir, 'lr_vs_loss.png')
+    plt.savefig(plot5_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"Saved: {plot5_path}")
+
+    print("=" * 70)
 
 
 # ==========================

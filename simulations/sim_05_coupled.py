@@ -85,8 +85,9 @@ def run_model(params, state0, duration_s, output_dt, out_dir, filename,
 def _load_all_ann_models(seed_idx):
     """Load all 4 perturbation models for one seed."""
     paths = {}
+    config_ids = {'drag_f': 40, 'drag_t': 20, 'srp_f': 36, 'srp_t': 19}
     for state in STATES:
-        paths[state] = os.path.join(OPT_BASE, state, "config_95",
+        paths[state] = os.path.join(OPT_BASE, state, f"config_{config_ids[state]}",
                                      f"seed_{seed_idx}", "model.pkl")
     return load_ann_models(paths, device='cpu')
 
