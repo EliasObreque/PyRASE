@@ -39,6 +39,10 @@ GLOBAL_INCLUDES = [
     "all_seed_metrics.csv",
     "BEST_CONFIG_INFO.txt",
     "parameters_vs_loss.png",
+    "all_configs_comparison.png",
+    "layers_vs_loss.png",
+    "neurons_vs_loss.png",
+    "lr_vs_loss.png",
     "best_config_*.png",
 ]
 
