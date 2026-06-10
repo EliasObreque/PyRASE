@@ -19,7 +19,7 @@ from core.compute_perturbation_data import compute_ann_data
 from models.satellite_geometries import get_sat
 
 # Sphere samples
-N_SAMPLE = 20000
+N_SAMPLE = 50000
 sphere_vectors = halton_sphere(N_SAMPLE)
 
 # MESH
