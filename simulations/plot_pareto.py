@@ -6,6 +6,7 @@ Usage:
     python simulations/plot_pareto.py results/optimization/.../drag_f/all_results.csv
 """
 import sys
+import os
 import argparse
 import numpy as np
 import pandas as pd
@@ -68,15 +69,15 @@ def find_knee_point(p_params, p_loss):
     return int(np.argmax(dists))
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Pareto plot: params vs loss")
-    parser.add_argument('csv_path', help='Path to all_results.csv')
-    parser.add_argument('--label-top', type=int, default=5,
-                        help='Number of Pareto configs to label (default: 5)')
-    args = parser.parse_args()
+STATES = ['drag_f', 'drag_t', 'srp_f', 'srp_t']
+STATE_LABELS = {'drag_f': 'Drag Force', 'drag_t': 'Drag Torque',
+                'srp_f': 'SRP Force', 'srp_t': 'SRP Torque'}
+OPT_BASE = "results/optimization"
 
-    df = pd.read_csv(args.csv_path)
-    state = args.csv_path.split('/')[-2] if '/' in args.csv_path else ''
+
+def plot_state(ax, csv_path, state, label_top=3):
+    """Plot one state on the given axes. Returns (best_info, knee_info) dicts."""
+    df = pd.read_csv(csv_path)
 
     params = df['parameters'].values
     loss = df['val_loss_mean'].values
@@ -84,9 +85,6 @@ def main():
     hidden = df['hidden'].values
     config_ids = df['config_id'].values
 
-    fig, ax = plt.subplots(figsize=(8, 6))
-
-    # Scatter by layer count
     for n_layers in sorted(df['layers'].unique()):
         mask = layers == n_layers
         color = LAYER_COLORS.get(n_layers, '#333333')
@@ -95,7 +93,6 @@ def main():
                    edgecolors='white', linewidth=0.5,
                    label=f'{n_layers}L', zorder=3)
 
-    # Pareto frontier
     pareto_idx = compute_pareto_frontier(params, loss)
     p_params = params[pareto_idx]
     p_loss = loss[pareto_idx]
@@ -103,92 +100,101 @@ def main():
     p_layers = layers[pareto_idx]
     p_hidden = hidden[pareto_idx]
 
-    ax.plot(p_params, p_loss, 'k--', alpha=0.5, linewidth=1.2, zorder=2,
-            label='Pareto frontier')
+    ax.plot(p_params, p_loss, 'k--', alpha=0.5, linewidth=1.2, zorder=2)
 
-    # Knee detection
-    knee_pareto_idx = find_knee_point(p_params, p_loss)
-    knee_global_idx = pareto_idx[knee_pareto_idx]
+    knee_pi = find_knee_point(p_params, p_loss)
+    best_pi = len(pareto_idx) - 1
 
-    # Best overall
-    best_pareto_idx = len(pareto_idx) - 1
-    best_global_idx = pareto_idx[best_pareto_idx]
-
-    # Mark knee
-    ax.scatter([p_params[knee_pareto_idx]], [p_loss[knee_pareto_idx]],
-               c='#ff7f0e', s=250, marker='D', zorder=6, edgecolors='black',
-               linewidth=1.2,
-               label=f'Knee (C{p_cids[knee_pareto_idx]})')
-    knee_txt = (f'C{p_cids[knee_pareto_idx]}\n'
-                f'{p_layers[knee_pareto_idx]}L$\\times${p_hidden[knee_pareto_idx]}H\n'
-                f'{p_params[knee_pareto_idx]}p')
-    ax.annotate(knee_txt, (p_params[knee_pareto_idx], p_loss[knee_pareto_idx]),
-                textcoords="offset points", xytext=(-60, 30),
-                fontsize=10, ha='center', fontweight='bold',
-                arrowprops=dict(arrowstyle='->', color='#ff7f0e', lw=1.5),
-                bbox=dict(boxstyle='round,pad=0.3', fc='#fff3e0', ec='#ff7f0e',
+    # Knee marker
+    ax.scatter([p_params[knee_pi]], [p_loss[knee_pi]],
+               c='#ff7f0e', s=200, marker='D', zorder=6, edgecolors='black',
+               linewidth=1.2)
+    knee_txt = f'C{p_cids[knee_pi]} ({p_layers[knee_pi]}L$\\times${p_hidden[knee_pi]}H, {p_params[knee_pi]}p)'
+    ax.annotate(knee_txt, (p_params[knee_pi], p_loss[knee_pi]),
+                textcoords="offset points", xytext=(-10, 20),
+                fontsize=8, ha='center', fontweight='bold',
+                arrowprops=dict(arrowstyle='->', color='#ff7f0e', lw=1.2),
+                bbox=dict(boxstyle='round,pad=0.2', fc='#fff3e0', ec='#ff7f0e',
                           alpha=0.9))
 
-    # Mark best
-    ax.scatter([p_params[best_pareto_idx]], [p_loss[best_pareto_idx]],
-               c='red', s=200, marker='*', zorder=5,
-               label=f'Best (C{p_cids[best_pareto_idx]})')
-    best_txt = (f'C{p_cids[best_pareto_idx]}\n'
-                f'{p_layers[best_pareto_idx]}L$\\times${p_hidden[best_pareto_idx]}H\n'
-                f'{p_params[best_pareto_idx]}p')
-    ax.annotate(best_txt, (p_params[best_pareto_idx], p_loss[best_pareto_idx]),
-                textcoords="offset points", xytext=(15, 15),
-                fontsize=10, ha='left', fontweight='bold',
-                arrowprops=dict(arrowstyle='->', color='red', lw=1.5),
-                bbox=dict(boxstyle='round,pad=0.3', fc='#ffebee', ec='red',
+    # Best marker
+    ax.scatter([p_params[best_pi]], [p_loss[best_pi]],
+               c='red', s=150, marker='*', zorder=5)
+    best_txt = f'C{p_cids[best_pi]} ({p_layers[best_pi]}L$\\times${p_hidden[best_pi]}H, {p_params[best_pi]}p)'
+    ax.annotate(best_txt, (p_params[best_pi], p_loss[best_pi]),
+                textcoords="offset points", xytext=(10, 15),
+                fontsize=8, ha='left', fontweight='bold',
+                arrowprops=dict(arrowstyle='->', color='red', lw=1.2),
+                bbox=dict(boxstyle='round,pad=0.2', fc='#ffebee', ec='red',
                           alpha=0.9))
 
-    # Label remaining Pareto configs (skip knee and best)
-    labeled = {knee_pareto_idx, best_pareto_idx}
-    n_label = min(args.label_top, len(pareto_idx))
-    count = 0
-    for i in range(len(pareto_idx)):
-        if i in labeled:
-            continue
-        if count >= n_label:
-            break
-        idx = pareto_idx[i]
-        txt = f'C{config_ids[idx]}\n{layers[idx]}L$\\times${hidden[idx]}H\n{params[idx]}p'
-        ax.annotate(txt, (params[idx], loss[idx]),
-                    textcoords="offset points", xytext=(12, 8),
-                    fontsize=9, ha='left',
-                    arrowprops=dict(arrowstyle='->', color='gray', lw=0.8),
-                    bbox=dict(boxstyle='round,pad=0.3', fc='white', ec='gray',
-                              alpha=0.8))
-        count += 1
-
-    ax.set_xlabel('Number of Parameters')
     ax.set_xscale('log')
-    ax.set_ylabel('Validation Loss (MAE)')
-    title = f'Model Complexity vs Accuracy'
-    if state:
-        title += f' ({state})'
-    ax.set_title(title)
-    ax.legend(loc='upper right')
+    ax.set_title(STATE_LABELS.get(state, state), fontweight='bold')
+    ax.set_xlabel('Parameters')
+    ax.set_ylabel('Val Loss (MAE)')
     ax.grid(True, alpha=0.3)
+
+    best_info = {'config': p_cids[best_pi], 'layers': p_layers[best_pi],
+                 'hidden': p_hidden[best_pi], 'params': p_params[best_pi],
+                 'loss': p_loss[best_pi]}
+    knee_info = {'config': p_cids[knee_pi], 'layers': p_layers[knee_pi],
+                 'hidden': p_hidden[knee_pi], 'params': p_params[knee_pi],
+                 'loss': p_loss[knee_pi]}
+    return best_info, knee_info
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Pareto plot: all 4 states")
+    parser.add_argument('dataset', help='Dataset folder name '
+                        '(e.g. cubesat_6u_deploy_data_500_sample_20000)')
+    parser.add_argument('--label-top', type=int, default=3,
+                        help='Pareto configs to label per subplot (default: 3)')
+    args = parser.parse_args()
+
+    base = os.path.join(OPT_BASE, args.dataset)
+
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8))
+    axes = axes.flatten()
+
+    # Add shared legend from first subplot
+    handles_set = False
+
+    print(f"\n{'='*70}")
+    print(f"  PARETO ANALYSIS: {args.dataset}")
+    print(f"{'='*70}")
+    print(f"  {'State':<10s}  {'Best':<25s}  {'Knee':<25s}  {'Ratio':>6s}  {'Loss diff':>10s}")
+    print(f"  {'-'*10}  {'-'*25}  {'-'*25}  {'-'*6}  {'-'*10}")
+
+    for i, state in enumerate(STATES):
+        csv_path = os.path.join(base, state, 'all_results.csv')
+        if not os.path.exists(csv_path):
+            print(f"  {state}: MISSING {csv_path}")
+            axes[i].text(0.5, 0.5, f'{state}\nno data', ha='center', va='center',
+                         transform=axes[i].transAxes)
+            continue
+
+        best, knee = plot_state(axes[i], csv_path, state, args.label_top)
+
+        ratio = best['params'] / knee['params']
+        loss_pct = (knee['loss'] - best['loss']) / best['loss'] * 100
+
+        best_str = f"C{best['config']} {best['layers']}Lx{best['hidden']}H {best['params']}p"
+        knee_str = f"C{knee['config']} {knee['layers']}Lx{knee['hidden']}H {knee['params']}p"
+        print(f"  {state:<10s}  {best_str:<25s}  {knee_str:<25s}  {ratio:>5.1f}x  {loss_pct:>+9.1f}%")
+
+    # Shared legend from first subplot
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc='lower center', ncol=5, fontsize=10,
+               bbox_to_anchor=(0.5, -0.02))
+
+    print(f"{'='*70}\n")
+
+    fig.suptitle(f'Model Complexity vs Accuracy', fontsize=14, fontweight='bold', y=1.01)
     plt.tight_layout()
 
-    # Print summary
-    print(f"\n{'='*60}")
-    print(f"  {state.upper()} - Pareto Analysis")
-    print(f"{'='*60}")
-    print(f"  Best:  C{p_cids[best_pareto_idx]} | "
-          f"{p_layers[best_pareto_idx]}L x {p_hidden[best_pareto_idx]}H | "
-          f"{p_params[best_pareto_idx]} params | "
-          f"loss={p_loss[best_pareto_idx]:.6f}")
-    print(f"  Knee:  C{p_cids[knee_pareto_idx]} | "
-          f"{p_layers[knee_pareto_idx]}L x {p_hidden[knee_pareto_idx]}H | "
-          f"{p_params[knee_pareto_idx]} params | "
-          f"loss={p_loss[knee_pareto_idx]:.6f}")
-    ratio = p_params[best_pareto_idx] / p_params[knee_pareto_idx]
-    loss_diff = (p_loss[knee_pareto_idx] - p_loss[best_pareto_idx]) / p_loss[best_pareto_idx] * 100
-    print(f"  Knee is {ratio:.1f}x smaller, {loss_diff:.1f}% higher loss")
-    print(f"{'='*60}\n")
+    save_path = os.path.join(base, 'pareto_analysis.png')
+    fig.savefig(save_path, dpi=300, bbox_inches='tight')
+    print(f"  Saved: {save_path}")
 
     plt.show()
 
