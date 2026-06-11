@@ -151,9 +151,9 @@ def main():
                         help='Output cadence in seconds (default: 0.5)')
     parser.add_argument('--method', type=str, default='RK45',
                         help='Integration method (default: RK45)')
-    parser.add_argument('--rtol', type=float, default=1e-6,
+    parser.add_argument('--rtol', type=float, default=1e-10,
                         help='Relative tolerance (default: 1e-10)')
-    parser.add_argument('--atol', type=float, default=1e-9,
+    parser.add_argument('--atol', type=float, default=1e-12,
                         help='Absolute tolerance (default: 1e-12)')
     parser.add_argument('--altitudes', type=float, nargs='+', default=ALTITUDES_KM,
                         help='Altitudes in km (default: 250 350 450)')
