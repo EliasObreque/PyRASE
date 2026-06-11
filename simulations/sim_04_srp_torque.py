@@ -29,6 +29,7 @@ from core.ann_tools import load_ann_models
 
 ALTITUDES_KM = [500, 1000, 1500]
 N_SEEDS = 5
+DEFAULT_CONFIG = 7
 NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
 OPT_BASE = "results/optimization/" + NEW_DATA
 SIM_NAME = "sim_04_srp_torque"
@@ -99,7 +100,7 @@ def _run_ann_seed(args):
     return seed_idx, elapsed
 
 
-def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
+def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, config_id):
     state0 = initial_attitude()
     sim_data = build_sim_data(alt_km)
     out_dir = os.path.join(RESULT_DIR, f"{int(alt_km)}km")
@@ -131,7 +132,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
     print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds")
     seed_args = []
     for s in range(N_SEEDS):
-        model_path = os.path.join(OPT_BASE, "srp_t", "config_7",
+        model_path = os.path.join(OPT_BASE, "srp_t", f"config_{config_id}",
                                    f"seed_{s}", "model.pkl")
         seed_args.append((s, model_path, state0, sim_data, base_params,
                           duration_s, output_dt, method, rtol, atol, out_dir))
@@ -155,12 +156,15 @@ def main():
                         help='Absolute tolerance (default: 1e-12)')
     parser.add_argument('--altitudes', type=float, nargs='+', default=ALTITUDES_KM,
                         help='Altitudes in km (default: 500 1000 1500)')
+    parser.add_argument('--config', type=int, default=DEFAULT_CONFIG,
+                        help=f'ANN config id (default: {DEFAULT_CONFIG})')
     args = parser.parse_args()
 
     duration_s = args.duration * 60.0
     print(f"Sim 04: SRP Torque | {args.method} | rtol={args.rtol}")
     print(f"  Duration: {args.duration:.0f} min | Output: {args.output_dt} s")
     print(f"  Altitudes: {args.altitudes}")
+    print(f"  ANN config: {args.config}")
 
     mesh, meta = get_sat("6u_deploy")
     mesh.points = mesh.points * 1e-3
@@ -171,7 +175,7 @@ def main():
         print(f"ALTITUDE: {alt_km} km")
         print(f"{'='*60}")
         run_altitude(alt_km, duration_s, args.output_dt, args.method,
-                     args.rtol, args.atol, mesh, meta)
+                     args.rtol, args.atol, mesh, meta, args.config)
 
     print(f"\nDone. Results in {RESULT_DIR}/")
 
