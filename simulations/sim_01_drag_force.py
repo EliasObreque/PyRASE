@@ -24,9 +24,10 @@ from core.ann_tools import load_ann_models
 
 ALTITUDES_KM = [250, 350, 450]
 N_SEEDS = 5
-OPT_BASE = "results/optimization/cubesat_6u_deploy_data_500_sample_50000"
-RESULT_DIR = "results/simulations/sim_01_drag_force"
-
+NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
+OPT_BASE = "results/optimization/" + NEW_DATA
+SIM_NAME = "sim_01_drag_force"
+RESULT_DIR = "results/simulations/" + NEW_DATA + "/" + SIM_NAME
 
 def build_sim_data(alt_km):
     return {

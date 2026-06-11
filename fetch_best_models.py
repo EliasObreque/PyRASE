@@ -3,7 +3,7 @@
 """
 Fetch best-config results from Higgs (run in WSL).
 
-For every experiment under results/optimization/<state>/ it:
+For every experiment under results/optimization/<dataset>/<state>/ it:
   1. Downloads the global / comparison files of every state
      (all_results.csv, all_seed_metrics.csv, BEST_CONFIG_INFO.txt and
      summary .png plots).
@@ -14,6 +14,11 @@ For every experiment under results/optimization/<state>/ it:
 
 Content-driven: re-run after retraining and it adapts to new winners.
 Incremental: rsync only transfers what changed.
+
+Usage:
+    python fetch_best_models.py
+    python fetch_best_models.py cubesat_6u_deploy_data_500_sample_50000
+    python fetch_best_models.py all
 """
 
 import os
@@ -32,6 +37,7 @@ from collections import defaultdict
 SSH_HOST = "mndc5@higgs"
 REMOTE_PATH = "/hpcfs/home/mndc5/ml-base-model-for-drag-and-srp/results/optimization"
 LOCAL_BASE = os.path.abspath("results/optimization")
+NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
 
 # Files copied for EVERY state (globals / comparison). No per-seed curves.
 GLOBAL_INCLUDES = [
@@ -202,16 +208,17 @@ def pareto_analysis(all_results_csv):
 
 def main():
     parser = argparse.ArgumentParser(description="Fetch best-config results from Higgs")
-    parser.add_argument("dataset", nargs="?", default=None,
-                        help="Dataset folder name (e.g. cubesat_6u_deploy_data_500_sample_20000). "
-                             "If omitted, fetches all datasets.")
+    parser.add_argument("dataset", nargs="?", default=NEW_DATA,
+                        help=f"Dataset folder name (default: {NEW_DATA}). "
+                             "Pass 'all' to fetch every dataset.")
     args = parser.parse_args()
 
+    dataset = None if args.dataset == "all" else args.dataset
     remote_path = REMOTE_PATH
     local_base = LOCAL_BASE
-    if args.dataset:
-        remote_path = f"{REMOTE_PATH}/{args.dataset}"
-        local_base = os.path.join(LOCAL_BASE, args.dataset)
+    if dataset:
+        remote_path = f"{REMOTE_PATH}/{dataset}"
+        local_base = os.path.join(LOCAL_BASE, dataset)
 
     print("=" * 70)
     print("Fetching best-config results from Higgs")

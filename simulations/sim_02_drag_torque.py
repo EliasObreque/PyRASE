@@ -29,8 +29,10 @@ from core.ann_tools import load_ann_models
 
 ALTITUDES_KM = [250, 350, 450]
 N_SEEDS = 5
-OPT_BASE = "results/optimization/cubesat_6u_deploy_data_500_sample_20000"
-RESULT_DIR = "results/simulations/sim_02_drag_torque"
+NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
+OPT_BASE = "results/optimization/" + NEW_DATA
+SIM_NAME = "sim_02_drag_torque"
+RESULT_DIR = "results/simulations/" + NEW_DATA + "/" + SIM_NAME
 
 
 def initial_attitude():

@@ -3,7 +3,8 @@
 Pareto plot: model size vs accuracy for ANN configuration selection.
 
 Usage:
-    python simulations/plot_pareto.py results/optimization/.../drag_f/all_results.csv
+    python simulations/plot_pareto.py
+    python simulations/plot_pareto.py cubesat_6u_deploy_data_500_sample_50000
 """
 import sys
 import os
@@ -72,6 +73,7 @@ def find_knee_point(p_params, p_loss):
 STATES = ['drag_f', 'drag_t', 'srp_f', 'srp_t']
 STATE_LABELS = {'drag_f': 'Drag Force', 'drag_t': 'Drag Torque',
                 'srp_f': 'SRP Force', 'srp_t': 'SRP Torque'}
+NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
 OPT_BASE = "results/optimization"
 
 
@@ -145,8 +147,8 @@ def plot_state(ax, csv_path, state, label_top=3):
 
 def main():
     parser = argparse.ArgumentParser(description="Pareto plot: all 4 states")
-    parser.add_argument('dataset', help='Dataset folder name '
-                        '(e.g. cubesat_6u_deploy_data_500_sample_20000)')
+    parser.add_argument('dataset', nargs='?', default=NEW_DATA,
+                        help=f'Dataset folder name (default: {NEW_DATA})')
     parser.add_argument('--label-top', type=int, default=3,
                         help='Pareto configs to label per subplot (default: 3)')
     args = parser.parse_args()
