@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from models.satellite_geometries import get_sat
 from core.orbit_propagation import (
-    coupled_derivatives, propagate_orbit, MU_EARTH, R_EARTH
+    coupled_derivatives, propagate_orbit, kepler_state, MU_EARTH, R_EARTH
 )
 from core.ann_tools import load_ann_models
 
@@ -36,13 +36,10 @@ STATES = ['drag_f', 'drag_t', 'srp_f', 'srp_t']
 
 def coupled_initial_state(alt_km):
     """[r(3), v(3), q(4), omega(3)] = 13 elements."""
-    a = R_EARTH + alt_km * 1e3
-    v = np.sqrt(MU_EARTH / a)
-    r = np.array([a, 0.0, 0.0])
-    vel = np.array([0.0, v, 0.0])
+    orbital = kepler_state(alt_km, inc_deg=45.0, raan_deg=30.0)
     q = np.array([1.0, 0.0, 0.0, 0.0])
     omega = np.array([0.0, 0.0, 0.0])
-    return np.concatenate([r, vel, q, omega])
+    return np.concatenate([orbital, q, omega])
 
 
 def build_sim_data(alt_km):

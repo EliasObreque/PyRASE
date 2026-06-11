@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from models.satellite_geometries import get_sat
 from core.orbit_propagation import (
-    attitude_derivatives, propagate_orbit, MU_EARTH, R_EARTH
+    attitude_derivatives, propagate_orbit, kepler_state, MU_EARTH, R_EARTH
 )
 from core.ann_tools import load_ann_models
 

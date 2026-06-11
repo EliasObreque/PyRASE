@@ -713,5 +713,48 @@ def coupled_derivatives(t, state, params):
     return np.concatenate([v_eci, a_total, dq, domega])
 
 
+def kepler_state(alt_km, inc_deg=45.0, raan_deg=0.0, argp_deg=0.0, nu_deg=0.0, ecc=0.0):
+    """
+    Classical orbital elements to ECI state vector.
+
+    Parameters:
+        alt_km   : altitude [km] (defines semi-major axis for circular/near-circular)
+        inc_deg  : inclination [deg]
+        raan_deg : right ascension of ascending node [deg]
+        argp_deg : argument of perigee [deg]
+        nu_deg   : true anomaly [deg]
+        ecc      : eccentricity (0 = circular)
+
+    Returns:
+        state : np.ndarray (6,) — [x, y, z, vx, vy, vz] in ECI [m, m/s]
+    """
+    a = R_EARTH + alt_km * 1e3
+    i = np.radians(inc_deg)
+    Omega = np.radians(raan_deg)
+    omega = np.radians(argp_deg)
+    nu = np.radians(nu_deg)
+
+    p = a * (1 - ecc ** 2)
+    r_mag = p / (1 + ecc * np.cos(nu))
+
+    # Position and velocity in perifocal frame (PQW)
+    r_pqw = r_mag * np.array([np.cos(nu), np.sin(nu), 0.0])
+    v_pqw = np.sqrt(MU_EARTH / p) * np.array([-np.sin(nu), ecc + np.cos(nu), 0.0])
+
+    # Rotation matrix: PQW → ECI
+    cO, sO = np.cos(Omega), np.sin(Omega)
+    cw, sw = np.cos(omega), np.sin(omega)
+    ci, si = np.cos(i), np.sin(i)
+
+    R = np.array([
+        [cO * cw - sO * sw * ci, -cO * sw - sO * cw * ci, sO * si],
+        [sO * cw + cO * sw * ci, -sO * sw + cO * cw * ci, -cO * si],
+        [sw * si, cw * si, ci]
+    ])
+
+    r_eci = R @ r_pqw
+    v_eci = R @ v_pqw
+    return np.concatenate([r_eci, v_eci])
+
 if __name__ == "__main__":
     pass

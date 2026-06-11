@@ -19,19 +19,13 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from models.satellite_geometries import get_sat
-from core.orbit_propagation import propagate_orbit, MU_EARTH, R_EARTH
+from core.orbit_propagation import propagate_orbit, kepler_state, MU_EARTH, R_EARTH
 from core.ann_tools import load_ann_models
 
 ALTITUDES_KM = [250, 350, 450]
 N_SEEDS = 5
-OPT_BASE = "results/optimization/cubesat_6u_deploy_data_500_sample_20000"
+OPT_BASE = "results/optimization/cubesat_6u_deploy_data_500_sample_50000"
 RESULT_DIR = "results/simulations/sim_01_drag_force"
-
-
-def circular_state(alt_km):
-    a = R_EARTH + alt_km * 1e3
-    v = np.sqrt(MU_EARTH / a)
-    return np.array([a, 0.0, 0.0, 0.0, v, 0.0])
 
 
 def build_sim_data(alt_km):
@@ -91,7 +85,7 @@ def _run_ann_seed(args):
 
 
 def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
-    state0 = circular_state(alt_km)
+    state0 = kepler_state(alt_km, inc_deg=45.0, raan_deg=30.0)
     sim_data = build_sim_data(alt_km)
     out_dir = os.path.join(RESULT_DIR, f"{int(alt_km)}km")
 
@@ -127,7 +121,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
     print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds")
     seed_args = []
     for s in range(N_SEEDS):
-        model_path = os.path.join(OPT_BASE, "drag_f", "config_40",
+        model_path = os.path.join(OPT_BASE, "drag_f", "config_20",
                                    f"seed_{s}", "model.pkl")
         seed_args.append((s, model_path, state0, sim_data, base_params,
                           duration_s, output_dt, method, rtol, atol, out_dir))
