@@ -87,7 +87,7 @@ def _run_ann_seed(args):
 def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, config_id):
     state0 = kepler_state(alt_km, inc_deg=45.0, raan_deg=30.0)
     sim_data = build_sim_data(alt_km)
-    out_dir = os.path.join(RESULT_DIR, f"{int(alt_km)}km")
+    out_dir = os.path.join(RESULT_DIR, f"config_{config_id}", f"{int(alt_km)}km")
 
     base_params = {
         'mass': meta['mass'],

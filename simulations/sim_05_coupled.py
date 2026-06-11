@@ -117,7 +117,8 @@ def _run_ann_seed(args):
 def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, config_ids):
     state0 = coupled_initial_state(alt_km)
     sim_data = build_sim_data(alt_km)
-    out_dir = os.path.join(RESULT_DIR, f"{int(alt_km)}km")
+    cfg_tag = f"df{config_ids['drag_f']}_dt{config_ids['drag_t']}_sf{config_ids['srp_f']}_st{config_ids['srp_t']}"
+    out_dir = os.path.join(RESULT_DIR, f"config_{cfg_tag}", f"{int(alt_km)}km")
 
     base_params = {
         'mass': meta['mass'],

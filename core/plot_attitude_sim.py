@@ -56,14 +56,14 @@ def load_altitudes(folder):
         path = os.path.join(folder, sub)
         if not os.path.isdir(path):
             continue
-        m = re.search(r'\d+', sub)
+        m = re.match(r'(\d+(?:\.\d+)?)km$', sub)
         if m is None:
             continue
-        alt_data[int(m.group())] = load_results(path)
+        alt_data[int(m.group(1))] = load_results(path)
     if not alt_data:
-        m = re.search(r'\d+', os.path.basename(os.path.normpath(folder)))
+        m = re.match(r'(\d+(?:\.\d+)?)km$', os.path.basename(os.path.normpath(folder)))
         if m is not None:
-            alt_data[int(m.group())] = load_results(folder)
+            alt_data[int(m.group(1))] = load_results(folder)
     return alt_data
 
 
