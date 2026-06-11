@@ -145,7 +145,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, 
 
 def main():
     parser = argparse.ArgumentParser(description="Sim 02: Drag Torque Attitude Propagation")
-    parser.add_argument('--duration', type=float, default=1440,
+    parser.add_argument('--duration', type=float, default=300,
                         help='Duration in minutes (default: 1440 = 24h)')
     parser.add_argument('--output-dt', type=float, default=0.5,
                         help='Output cadence in seconds (default: 0.5)')
