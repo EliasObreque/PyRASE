@@ -29,7 +29,7 @@ from core.ann_tools import load_ann_models
 
 ALTITUDES_KM = [500]
 N_SEEDS = 5
-DEFAULT_CONFIG = 7
+DEFAULT_CONFIGS = {state: 7 for state in ['drag_f', 'drag_t', 'srp_f', 'srp_t']}
 NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
 OPT_BASE = "results/optimization/" + NEW_DATA
 SIM_NAME = "sim_05_coupled"
@@ -82,19 +82,19 @@ def run_model(params, state0, duration_s, output_dt, out_dir, filename,
     save_result(out_dir, filename, t_eval, states, elapsed)
 
 
-def _load_all_ann_models(seed_idx, config_id):
+def _load_all_ann_models(seed_idx, config_ids):
     """Load all 4 perturbation models for one seed."""
     paths = {}
     for state in STATES:
-        paths[state] = os.path.join(OPT_BASE, state, f"config_{config_id}",
+        paths[state] = os.path.join(OPT_BASE, state, f"config_{config_ids[state]}",
                                      f"seed_{seed_idx}", "model.pkl")
     return load_ann_models(paths, device='cpu')
 
 
 def _run_ann_seed(args):
-    (seed_idx, config_id, state0, sim_data, base_params,
+    (seed_idx, config_ids, state0, sim_data, base_params,
      duration_s, output_dt, method, rtol, atol, out_dir) = args
-    ann_model = _load_all_ann_models(seed_idx, config_id)
+    ann_model = _load_all_ann_models(seed_idx, config_ids)
     params = {**base_params,
               'model_type': 'ann',
               'ann_models': ann_model,
@@ -114,7 +114,7 @@ def _run_ann_seed(args):
     return seed_idx, elapsed
 
 
-def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, config_id):
+def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, config_ids):
     state0 = coupled_initial_state(alt_km)
     sim_data = build_sim_data(alt_km)
     out_dir = os.path.join(RESULT_DIR, f"{int(alt_km)}km")
@@ -153,7 +153,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, 
     print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds")
     seed_args = []
     for s in range(N_SEEDS):
-        seed_args.append((s, config_id, state0, sim_data, base_params,
+        seed_args.append((s, config_ids, state0, sim_data, base_params,
                           duration_s, output_dt, method, rtol, atol, out_dir))
     with Pool(N_SEEDS) as pool:
         results = pool.map(_run_ann_seed, seed_args)
@@ -175,15 +175,20 @@ def main():
                         help='Absolute tolerance (default: 1e-12)')
     parser.add_argument('--altitudes', type=float, nargs='+', default=ALTITUDES_KM,
                         help='Altitudes in km (default: 500)')
-    parser.add_argument('--config', type=int, default=DEFAULT_CONFIG,
-                        help=f'ANN config id for all states (default: {DEFAULT_CONFIG})')
+    for state in STATES:
+        parser.add_argument(f'--config-{state.replace("_", "-")}', type=int,
+                            default=DEFAULT_CONFIGS[state], dest=f'config_{state}',
+                            help=f'ANN config id for {state} (default: {DEFAULT_CONFIGS[state]})')
     args = parser.parse_args()
+
+    config_ids = {state: getattr(args, f'config_{state}') for state in STATES}
 
     duration_s = args.duration * 60.0
     print(f"Sim 05: Coupled Orbit+Attitude | {args.method} | rtol={args.rtol}")
     print(f"  Duration: {args.duration:.0f} min | Output: {args.output_dt} s")
     print(f"  Altitudes: {args.altitudes}")
-    print(f"  ANN config: {args.config}")
+    for state in STATES:
+        print(f"  ANN {state}: config_{config_ids[state]}")
 
     mesh, meta = get_sat("6u_deploy")
     mesh.points = mesh.points * 1e-3
@@ -195,7 +200,7 @@ def main():
         print(f"ALTITUDE: {alt_km} km")
         print(f"{'='*60}")
         run_altitude(alt_km, duration_s, args.output_dt, args.method,
-                     args.rtol, args.atol, mesh, meta, args.config)
+                     args.rtol, args.atol, mesh, meta, config_ids)
 
     print(f"\nDone. Results in {RESULT_DIR}/")
 
