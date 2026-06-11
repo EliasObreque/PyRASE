@@ -121,7 +121,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta):
     print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds")
     seed_args = []
     for s in range(N_SEEDS):
-        model_path = os.path.join(OPT_BASE, "drag_f", "config_20",
+        model_path = os.path.join(OPT_BASE, "drag_f", "config_7",
                                    f"seed_{s}", "model.pkl")
         seed_args.append((s, model_path, state0, sim_data, base_params,
                           duration_s, output_dt, method, rtol, atol, out_dir))
