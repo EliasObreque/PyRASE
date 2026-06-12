@@ -5,18 +5,8 @@ email: els.obrq@gmail.com
 """
 
 import os
-os.environ['ENABLE_IERS_LOAD'] = 'false'
-from astropy.utils import iers
-iers.conf.auto_download = False          # no salir a la red
-iers.conf.auto_max_age = None            # no considerar los datos "viejos"
-
 import numpy as np
 from scipy.special import erf
-from pyatmos import read_sw_nrlmsise00, nrlmsise00, jb2008
-
-FILE_PATH = os.path.dirname(os.path.realpath(__file__))
-sw_file = os.path.join(FILE_PATH, 'sw_data', 'SW-All.csv')
-swdata = read_sw_nrlmsise00(sw_file)
 
 # Try to load native C DLL density model (faster per-call)
 _USE_DLL_DENSITY = False
@@ -27,8 +17,7 @@ try:
     _USE_DLL_DENSITY = True
     print("[drag_models] Using native C DLL density model")
 except Exception as error:
-    _USE_DLL_DENSITY = False
-    print("[drag_models] DLL density not available, using pyatmos: ", error)
+    raise RuntimeError("Native C DLL density model not available") from error
 
 # Cache for time_str -> MJD conversion (avoids re-parsing millions of times)
 _mjd_cache = {}
@@ -67,13 +56,9 @@ M_species = {
 
 
 def get_atmospheric_condition(t: str, alt, lat=0.0, lon=0.0):
-    if _USE_DLL_DENSITY:
-        mjd = _time_str_to_mjd(t)
-        f107, f107a, ap = get_sw_at_mjd(mjd)
-        rho = compute_density_single(mjd, lat, lon, alt, f107, f107a, ap)
-    else:
-        output = nrlmsise00(t, (lat, lon, alt), swdata)
-        rho = output.rho
+    mjd = _time_str_to_mjd(t)
+    f107, f107a, ap = get_sw_at_mjd(mjd)
+    rho = compute_density_single(mjd, lat, lon, alt, f107, f107a, ap)
 
     # 100% atomic O (not O2) — consistent with training data
     m_mean = M_species["O"]

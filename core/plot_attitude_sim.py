@@ -6,8 +6,8 @@ Reuses the paper style from core.monitor (same layout/dimensions as the
 orbit error plot).
 
 Usage:
-    python core/plot_attitude_sim.py sim_02_drag_torque drag
-    python core/plot_attitude_sim.py sim_04_srp_torque srp --data cubesat_6u_deploy_data_500_sample_50000
+    python core/plot_attitude_sim.py sim_02_drag_torque drag --config 32
+    python core/plot_attitude_sim.py sim_04_srp_torque srp --config 20
 """
 import os
 import re
@@ -59,11 +59,15 @@ def load_altitudes(folder):
         m = re.match(r'(\d+(?:\.\d+)?)km$', sub)
         if m is None:
             continue
-        alt_data[int(m.group(1))] = load_results(path)
+        res = load_results(path)
+        if res:
+            alt_data[int(float(m.group(1)))] = res
     if not alt_data:
         m = re.match(r'(\d+(?:\.\d+)?)km$', os.path.basename(os.path.normpath(folder)))
         if m is not None:
-            alt_data[int(m.group(1))] = load_results(folder)
+            res = load_results(folder)
+            if res:
+                alt_data[int(float(m.group(1)))] = res
     return alt_data
 
 
@@ -86,16 +90,20 @@ def quat_angle_error(q_ref, q_test):
 
 
 def plot_error(folder, pert, log_scale=True, save_path=None):
-    """Attitude error and angular-velocity error vs GT, monitor style."""
+    """Attitude error and angular-velocity error vs GT, all available altitudes."""
     if save_path is None:
         save_path = os.path.join(folder, 'attitude_error.png')
 
     alt_data = load_altitudes(folder)
     altitudes = sorted(alt_data.keys())
+    if not altitudes:
+        print(f"No altitude data found in {folder}; skipping error plot")
+        return
     colors_alt = {a: PALETTE[i % len(PALETTE)] for i, a in enumerate(altitudes)}
 
     fig, (ax_att, ax_w) = plt.subplots(2, 1, figsize=(6, 6))
 
+    plotted = False
     for a in altitudes:
         results = alt_data[a]
         c = colors_alt[a]
@@ -119,6 +127,7 @@ def plot_error(folder, pert, log_scale=True, save_path=None):
             ax_att.fill_between(th, am - as_, am + as_, color=c, alpha=0.2)
             ax_w.plot(th, wm, '-', color=c, linewidth=1.5)
             ax_w.fill_between(th, wm - ws, wm + ws, color=c, alpha=0.2)
+            plotted = True
 
         # N-plate
         if 'nplate' in results:
@@ -128,6 +137,12 @@ def plot_error(folder, pert, log_scale=True, save_path=None):
                         '--', color=c, linewidth=1.5)
             ax_w.plot(t_gt[:n] / 3600, np.linalg.norm(st[:n, 4:7] - w_gt[:n], axis=1),
                       '--', color=c, linewidth=1.5)
+            plotted = True
+
+    if not plotted:
+        print(f"No comparable model data (need ground_truth + another model) in {folder}")
+        plt.close(fig)
+        return
 
     ax_att.set_xlabel('Time [hours]')
     ax_att.set_ylabel('Attitude Error [deg]')
@@ -169,11 +184,13 @@ def main():
     parser = argparse.ArgumentParser(description="Plot attitude simulation results")
     parser.add_argument('sim', help='Simulation name (e.g. sim_02_drag_torque)')
     parser.add_argument('pert', choices=['drag', 'srp'], help='Perturbation type')
+    parser.add_argument('--config', required=True,
+                        help='Config subfolder suffix, e.g. 7, 32, or df7_dt7_sf7_st7')
     parser.add_argument('--data', default=NEW_DATA,
                         help=f'Dataset folder name (default: {NEW_DATA})')
     args = parser.parse_args()
 
-    folder = os.path.join(SIM_BASE, args.data, args.sim)
+    folder = os.path.join(SIM_BASE, args.data, args.sim, f"config_{args.config}")
     if not os.path.isdir(folder):
         print(f"Directory not found: {folder}")
         raise SystemExit(1)

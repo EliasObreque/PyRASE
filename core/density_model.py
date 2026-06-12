@@ -4,7 +4,7 @@ Date: 18/05/2026
 email: els.obrq@gmail.com
 
 NRLMSISE-00 density model using native C DLL and SW-All.csv space weather data.
-Drop-in replacement for pyatmos-based compute_density in the TLE pipeline.
+Native C DLL density model for compute_density in the TLE pipeline.
 """
 
 import ctypes
