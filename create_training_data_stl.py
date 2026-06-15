@@ -39,10 +39,10 @@ mesh.points *= MESH_SCALE
 # mesh_box.points *= MESH_SCALE
 
 # picture
-res_x = 1000
-res_y = 1000
+res_x = 750
+res_y = 750
 # Sphere samples
-N_SAMPLE = 50000
+N_SAMPLE = 20000
 
 MANUL_VECTOR = False
 
