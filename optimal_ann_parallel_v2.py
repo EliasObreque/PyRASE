@@ -52,8 +52,41 @@ mpl.rcParams.update({
 # CONFIGURATION
 # ==========================
 
+DEFAULT_DATASET = "cubesat_6u_deploy_data_500_sample_50000"
+DEFAULT_EPOCHS = 1000
+
+
+def _parse_cli():
+    """Parse CLI args at import time, before the global data load.
+
+    parse_known_args is used so that multiprocessing worker re-imports
+    (or any extra flags) do not crash argument parsing.
+    """
+    p = argparse.ArgumentParser(
+        description="Optimal ANN hyperparameter search with parallel execution"
+    )
+    p.add_argument(
+        "--data", "-d", default=DEFAULT_DATASET,
+        help="Dataset name (stem) or path. A bare name is resolved under "
+             "./results/data/ (default: %(default)s)"
+    )
+    p.add_argument(
+        "--epochs", "-e", type=int, default=DEFAULT_EPOCHS,
+        help=f"Number of training epochs (default: {DEFAULT_EPOCHS})"
+    )
+    args, _ = p.parse_known_args()
+    return args
+
+
+_CLI = _parse_cli()
+
 MAIN_FOLDER = "./results/data/"
-DATA_PATH = MAIN_FOLDER + "cubesat_6u_deploy_data_500_sample_50000"
+# Accept either a bare dataset name or an explicit (relative/absolute) path
+_data_arg = _CLI.data
+if os.sep in _data_arg or _data_arg.startswith("."):
+    DATA_PATH = _data_arg
+else:
+    DATA_PATH = MAIN_FOLDER + _data_arg
 
 BASE_NAME_FILE = Path(DATA_PATH).stem
 
@@ -78,7 +111,7 @@ SPLIT_SEED = 42
 SEEDS = [0, 1, 2, 3, 4]
 
 # Training parameters
-EPOCHS = 1000
+EPOCHS = _CLI.epochs
 PATIENCE = int(min(100, EPOCHS * 0.1))
 WEIGHT_DECAY = 1e-4
 
@@ -794,17 +827,7 @@ def process_state_results(results_df, state, out_dir):
 # ==========================
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="Optimal ANN hyperparameter search with parallel execution"
-    )
-    parser.add_argument(
-        "--epochs", "-e",
-        type=int,
-        default=EPOCHS,
-        help=f"Number of training epochs (default: {EPOCHS})"
-    )
-    args = parser.parse_args()
-    epochs = args.epochs
+    epochs = _CLI.epochs
 
     start_time = time.time()
     print(f"Available CPUs: {cpu_count()}, Using: {N_WORKERS} workers")
