@@ -193,7 +193,7 @@ def get_sw_arrays():
 
 def compute_density_single(mjd: float, lat_deg: float, lon_deg: float,
                            alt_km: float, f107: float, f107a: float,
-                           ap: float) -> float:
+                           ap: float):
     """Compute density [kg/m^3] for a single point."""
     fn = _load_dll()
 
@@ -230,9 +230,10 @@ def compute_density_single(mjd: float, lat_deg: float, lon_deg: float,
     fn(ctypes.byref(inp), ctypes.byref(flags), ctypes.byref(out))
 
     rho = float(out.d[5])
+    temp = float(out.t[1])
     if rho <= 0.0 or not math.isfinite(rho):
-        return 0.0
-    return rho
+        return 0.0, 0.0
+    return rho, temp
 
 
 def compute_density_df(df: pd.DataFrame) -> np.ndarray:

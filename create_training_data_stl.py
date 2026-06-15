@@ -17,19 +17,19 @@ from core.optimal_ray_tracing import compute_ray_tracing_fast_optimized
 
 
 # MESH
-reader = pv.get_reader("./models/ALIGN-6U.obj")
+reader = pv.get_reader("./models/Aqua+(B).stl")
 mesh = reader.read()
 mesh.triangulate()
 mesh.rotate_y(180, inplace=True)
-MESH_SCALE = 1e-3 # m, km, mm, cm
+MESH_SCALE = 1e-0 # m, km, mm, cm
 lx, ly, lz = mesh.bounds_size
 print(f"Mesh size: {lx:.2f} x {ly:.2f} x {lz:.2f} m")
 mesh.points *= MESH_SCALE
-pl = pv.Plotter()
-_ = pl.add_mesh(mesh, show_edges=True)
-_ = pl.show_grid()
-pl.add_axes()
-pl.show()
+# pl = pv.Plotter()
+# _ = pl.add_mesh(mesh, show_edges=True)
+# _ = pl.show_grid()
+# pl.add_axes()
+# pl.show()
 
 # thickness = 1# 0.1  # 1 cm,
 # mesh_box = pv.Box(bounds=(-0.5, 0.5, -0.5, 0.5, -thickness/2, thickness/2))
@@ -39,12 +39,12 @@ pl.show()
 # mesh_box.points *= MESH_SCALE
 
 # picture
-res_x = 500
-res_y = 500
+res_x = 1000
+res_y = 1000
 # Sphere samples
-N_SAMPLE = 10000
+N_SAMPLE = 50000
 
-MANUL_VECTOR = True
+MANUL_VECTOR = False
 
 if MANUL_VECTOR is False:
     sphere_vectors = halton_sphere(N_SAMPLE)
@@ -55,9 +55,9 @@ else:
 
 OUT_FILENAME = f"./results/data/aqua_b_data_{res_y}_sample_{N_SAMPLE}"
 
-A_ref = 1.0 #(lx*ly + ly*lz + lz*lz) / 3
+A_ref = (lx*ly + ly*lz + lz*lz) / 3
 data_mesh = {}
-alt_km = 490.0
+alt_km = 400.0
 v_inf =  np.sqrt(398600.4 / (6371 + alt_km)) * 1000.0
 sim_data = {
     "spec_srp": 0.2,           # Mostly diffuse reflection (typical for spacecraft)
@@ -65,9 +65,9 @@ sim_data = {
     "v_inf": v_inf,       # Orbital velocity at ~400 km altitude [m/s]
     "alt_km": alt_km,       # ISS altitude [km]
     "time_str": "2025-10-23T12:00:00",
-    "sigma_N":1,       # Nearly complete accommodation $ Case baseline: σ_N = 0.93, σ_T = 0.93 (fully diffuse, comparable con Doornbos/Siemes)
-    "sigma_T":1,       # High tangential accommodation Case refine: σ_N = 0.85, σ_T = 0.5 (realistic)
-    "T_wall": 400.0,       # Average spacecraft surface temp [K]
+    "sigma_N":0.8,       # Nearly complete accommodation $ Case baseline: σ_N = 0.93, σ_T = 0.93 (fully diffuse, comparable con Doornbos/Siemes)
+    "sigma_T":0.5,       # High tangential accommodation Case refine: σ_N = 0.85, σ_T = 0.5 (realistic)
+    "T_wall": 300.0,       # Average spacecraft surface temp [K]
     "A_ref": A_ref,          # Reference area (e.g., cross-sectional) [m²]
     "lx": lx,
     "ly": ly,
@@ -78,7 +78,7 @@ sim_data = {
 FORCE = True
 
 data_mesh = compute_ann_data(mesh, sphere_vectors, sim_data, OUT_FILENAME, FORCE, res_x=res_x, res_y=res_y,
-                             save_analytical=False, show_first=True, force_area=True,
+                             save_analytical=False, show_first=False, force_area=False,
                              up_ref=np.array([0.0, 1.0, 0.0]))
 
 if MANUL_VECTOR:

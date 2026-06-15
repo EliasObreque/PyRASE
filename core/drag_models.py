@@ -26,7 +26,7 @@ def _time_str_to_mjd(time_str):
     if time_str in _mjd_cache:
         return _mjd_cache[time_str]
     from datetime import datetime
-    dt = datetime.strptime(time_str, "%Y-%m-%d %H:%M:%S")
+    dt = datetime.strptime(time_str, "%Y-%m-%dT%H:%M:%S")
     jd = (367 * dt.year
           - int(7 * (dt.year + int((dt.month + 9) / 12)) / 4)
           + int(275 * dt.month / 9)
@@ -58,7 +58,7 @@ M_species = {
 def get_atmospheric_condition(t: str, alt, lat=0.0, lon=0.0):
     mjd = _time_str_to_mjd(t)
     f107, f107a, ap = get_sw_at_mjd(mjd)
-    rho = compute_density_single(mjd, lat, lon, alt, f107, f107a, ap)
+    rho, T = compute_density_single(mjd, lat, lon, alt, f107, f107a, ap)
 
     # 100% atomic O (not O2) — consistent with training data
     m_mean = M_species["O"]
@@ -70,7 +70,7 @@ def get_atmospheric_condition(t: str, alt, lat=0.0, lon=0.0):
     m_particle = m_mean_kg / NA  # kg
 
     # grace
-    T = 1000  # GRACE
+    # T = 1000  # GRACE
 
     return T, rho, m_particle, r_specific
 
