@@ -36,9 +36,9 @@ def build_sim_data(alt_km):
         "spec_srp": 0.2,
         "diffuse_srp": 0.6,
         "alt_km": alt_km,
-        "time_str": "2015-01-19 00:00:00",
+        "time_str": "2025-10-23T12:00:00",
         "v_inf": 7500.0,
-        "jd": 2457041.5,
+        "jd": 2460972.0,
     }
 
 
@@ -99,7 +99,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, 
 
     print(f"\n  [GT] alt={alt_km} km")
     run_model({**base_params, 'model_type': 'ground_truth', 'mesh': mesh,
-               'res_x': 500, 'res_y': 500, 'sim_data': sim_data.copy()},
+               'res_x': 750, 'res_y': 750, 'sim_data': sim_data.copy()},
               state0, duration_s, output_dt, out_dir, 'ground_truth',
               f'GT {alt_km}km', method, rtol, atol)
 
@@ -128,6 +128,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, 
 
 
 def main():
+    global NEW_DATA, OPT_BASE, RESULT_DIR
     parser = argparse.ArgumentParser(description="Sim 03: SRP Force Orbit Propagation")
     parser.add_argument('--duration', type=float, default=1440,
                         help='Duration in minutes (default: 1440 = 24h)')
@@ -143,7 +144,15 @@ def main():
                         help='Altitudes in km (default: 500 1000 1500)')
     parser.add_argument('--config', type=int, default=DEFAULT_CONFIG,
                         help=f'ANN config id (default: {DEFAULT_CONFIG})')
+    parser.add_argument('--dataset', type=str, default=NEW_DATA,
+                        help='Dataset folder name (default: %(default)s)')
+    parser.add_argument('--geometry', type=str, default='6u_deploy',
+                        help='Geometry key passed to get_sat (default: %(default)s)')
     args = parser.parse_args()
+
+    NEW_DATA = args.dataset
+    OPT_BASE = "results/optimization/" + NEW_DATA
+    RESULT_DIR = "results/simulations/" + NEW_DATA + "/" + SIM_NAME
 
     duration_s = args.duration * 60.0
     print(f"Sim 03: SRP Force | {args.method} | rtol={args.rtol}")
@@ -151,7 +160,7 @@ def main():
     print(f"  Altitudes: {args.altitudes}")
     print(f"  ANN config: {args.config}")
 
-    mesh, meta = get_sat("6u_deploy")
+    mesh, meta = get_sat(args.geometry)
     mesh.points = mesh.points * 1e-3
     print(f"  Mesh: {mesh.n_cells} cells (converted to m), mass: {meta['mass']} kg")
 

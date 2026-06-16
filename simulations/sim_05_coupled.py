@@ -53,9 +53,9 @@ def build_sim_data(alt_km):
         "spec_srp": 0.2,
         "diffuse_srp": 0.6,
         "alt_km": alt_km,
-        "time_str": "2015-01-19 00:00:00",
+        "time_str": "2025-10-23T12:00:00",
         "v_inf": 7500.0,
-        "jd": 2457041.5,
+        "jd": 2460972.0,
     }
 
 
@@ -133,7 +133,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, 
     # 1. Ground Truth
     print(f"\n  [GT] alt={alt_km} km")
     run_model({**base_params, 'model_type': 'ground_truth', 'mesh': mesh,
-               'res_x': 500, 'res_y': 500, 'sim_data': sim_data.copy()},
+               'res_x': 750, 'res_y': 750, 'sim_data': sim_data.copy()},
               state0, duration_s, output_dt, out_dir, 'ground_truth',
               f'GT {alt_km}km', method, rtol, atol)
 
@@ -163,6 +163,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, 
 
 
 def main():
+    global NEW_DATA, OPT_BASE, RESULT_DIR
     parser = argparse.ArgumentParser(description="Sim 05: Coupled Orbit+Attitude")
     parser.add_argument('--duration', type=float, default=300,
                         help='Duration in minutes (default: 1440 = 24h)')
@@ -180,7 +181,15 @@ def main():
         parser.add_argument(f'--config-{state.replace("_", "-")}', type=int,
                             default=DEFAULT_CONFIGS[state], dest=f'config_{state}',
                             help=f'ANN config id for {state} (default: {DEFAULT_CONFIGS[state]})')
+    parser.add_argument('--dataset', type=str, default=NEW_DATA,
+                        help='Dataset folder name (default: %(default)s)')
+    parser.add_argument('--geometry', type=str, default='6u_deploy',
+                        help='Geometry key passed to get_sat (default: %(default)s)')
     args = parser.parse_args()
+
+    NEW_DATA = args.dataset
+    OPT_BASE = "results/optimization/" + NEW_DATA
+    RESULT_DIR = "results/simulations/" + NEW_DATA + "/" + SIM_NAME
 
     config_ids = {state: getattr(args, f'config_{state}') for state in STATES}
 
@@ -191,7 +200,7 @@ def main():
     for state in STATES:
         print(f"  ANN {state}: config_{config_ids[state]}")
 
-    mesh, meta = get_sat("6u_deploy")
+    mesh, meta = get_sat(args.geometry)
     mesh.points = mesh.points * 1e-3
     print(f"  Mesh: {mesh.n_cells} cells (converted to m), mass: {meta['mass']} kg")
     print(f"  I_diag: {np.diag(meta['I_body'])}")
