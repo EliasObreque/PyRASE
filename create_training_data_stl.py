@@ -25,11 +25,11 @@ MESH_SCALE = 1e-0 # m, km, mm, cm
 lx, ly, lz = mesh.bounds_size
 print(f"Mesh size: {lx:.2f} x {ly:.2f} x {lz:.2f} m")
 mesh.points *= MESH_SCALE
-# pl = pv.Plotter()
-# _ = pl.add_mesh(mesh, show_edges=True)
-# _ = pl.show_grid()
+pl = pv.Plotter()
+_ = pl.add_mesh(mesh, show_edges=True)
+_ = pl.show_grid()
 # pl.add_axes()
-# pl.show()
+pl.show()
 
 # thickness = 1# 0.1  # 1 cm,
 # mesh_box = pv.Box(bounds=(-0.5, 0.5, -0.5, 0.5, -thickness/2, thickness/2))
@@ -42,7 +42,7 @@ mesh.points *= MESH_SCALE
 res_x = 750
 res_y = 750
 # Sphere samples
-N_SAMPLE = 20000
+N_SAMPLE = 100
 
 MANUL_VECTOR = False
 
@@ -53,7 +53,7 @@ else:
     # target_angles, sphere_vectors = yaw_sweep(n_points=100, yaw_range_deg=180.0)
 
 
-OUT_FILENAME = f"./results/data/aqua_b_data_{res_y}_sample_{N_SAMPLE}"
+OUT_FILENAME = f"./results/data/aqua_b_data_{res_y}_sample_{N_SAMPLE}_test"
 
 A_ref = (lx*ly + ly*lz + lz*lz) / 3
 data_mesh = {}

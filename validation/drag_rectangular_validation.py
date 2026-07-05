@@ -15,18 +15,21 @@ from core.optimal_ray_tracing import compute_ray_tracing_fast_optimized
 from core.compute_perturbation_data import ensure_mesh_resolution, compute_drag_cell_based, compute_ray_perturbation_step
 from core.drag_models import compute_analytical_prism_coefficients, get_atmospheric_condition
 
-v_inf = 7500
+
 T_wall = 300
-T_inf = 973
-alt_km = 250
 
-t = '2015-01-19 00:00:00' # time(UTC)
+t = "2025-10-23T12:00:00" # time(UTC)
+mu = 398600.4418  # km³/s² (Earth's gravitational parameter)
+R_earth = 6371  # km (mean radius)
 
-_, rho, m_particle, r_specific = get_atmospheric_condition(t, alt_km)
+alt_km = 250  # km
+v_inf = np.sqrt(mu / (R_earth + alt_km)) * 1000.0
+
+T_inf, rho, m_particle, R_specific = get_atmospheric_condition(t, alt_km)
 q_inf = 0.5 * rho * v_inf ** 2
 
 sigma_list = [0, 0.25, 0.5, 0.75, 1.0]
-beta_list = np.arange(-195, 195 + 15, 15)
+beta_list = np.arange(-0, 180+15, 15)
 lx, ly, lz = 3, 1, 2
 aoa = 30
 #0, 15, 30, 45, 60, 75, 77.5,
@@ -58,6 +61,11 @@ for sigma in sigma_list:
     sigma_N, sigma_T = sigma, sigma
     torque_sigma= []
     force_sigma = []
+    ca_match_sigma = []
+    cn_match_sigma = []
+    cs_match_sigma = []
+    cd_ana_sigma = []
+    cd_rt_sigma = []
 
     # New approach: cell-based drag reads the simulation parameters from sim_data
     sim_data = {
@@ -87,13 +95,13 @@ for sigma in sigma_list:
 
         t0 = time.time()
         res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=0)
-        print("time ms:", (time.time() - t0) * 1000)
+        # print("time ms:", (time.time() - t0) * 1000)
 
         # show_ray_tracing_fast(mesh, res_prop, filename="", show_mesh=True, save_3d=False)
 
         Area_r = res_prop['area_proj']
         Area_list.append(Area_r.sum())
-        print(f"Angle: {beta_ang}", Area_list[-1])
+        # print(f"Angle: {beta_ang}", Area_list[-1])
 
         # New approach: cell-based free-molecular drag using real mesh cell areas
         # (avoids the grazing-angle singularity of the pixel-projected area).
@@ -124,29 +132,58 @@ for sigma in sigma_list:
         C_S_sigma.append(C_S)
 
         v_body = rot_.as_matrix().T @ (r_inout * v_inf)
-        ca, cs, cn, _ = compute_analytical_prism_coefficients(
+        ca, cs, cn, cd_ana = compute_analytical_prism_coefficients(
             lx, ly, lz, v_body, sigma, sigma,
             T_inf, T_wall, m_particle, A_ref
         )
-        c_t = np.abs(cn) + np.abs(ca) + np.abs(cs)
-        error_ca = np.abs(C_A - ca)/c_t *100
-        error_cn = np.abs(C_N + cn)/c_t *100
-        error_cs = np.abs(C_S + cs)/c_t *100
+        # Store matched analytical coefficients; errors are computed after
+        # the sweep using peak-magnitude normalization (see below).
+        ca_match_sigma.append(ca)
+        cn_match_sigma.append(cn)
+        cs_match_sigma.append(cs)
+        cd_ana_sigma.append(cd_ana)
+        cd_rt_sigma.append(Cd_raytraced)
 
-        error_C_A_sigma.append(error_ca)
-        error_C_N_sigma.append(error_cn)
-        error_C_S_sigma.append(error_cs)
+        # print("=" * 60)
+        # print("VALIDATION RESULTS")
+        # print("=" * 60)
+        # print(f"Drag Force [N]:")
+        # print(f"  Ray-traced:  {F_drag_total} - {Cd_raytraced}")
+        # print("=" * 60)
+        # print("Drag coefficients:")
+        # print(f"  Drag Coefficients:  {C_A}")
+        # print(f"  Lift Coefficients:  {C_N}")
+        # print("=" * 60)
 
-        print("=" * 60)
-        print("VALIDATION RESULTS")
-        print("=" * 60)
-        print(f"Drag Force [N]:")
-        print(f"  Ray-traced:  {F_drag_total} - {Cd_raytraced}")
-        print("=" * 60)
-        print("Drag coefficients:")
-        print(f"  Drag Coefficients:  {C_A}")
-        print(f"  Lift Coefficients:  {C_N}")
-        print("=" * 60)
+    # --- Error metric: peak-magnitude (norm-inf) normalization ---
+    # Each residual is normalized by the peak magnitude of that analytical
+    # coefficient over the beta sweep, not by its local value. This keeps a
+    # percentage scale while avoiding the divide-by-zero blow-up produced by a
+    # per-angle denominator wherever a coefficient crosses zero.
+    C_A_arr = np.array(C_A_sigma)
+    C_N_arr = np.array(C_N_sigma)
+    C_S_arr = np.array(C_S_sigma)
+    ca_arr = np.array(ca_match_sigma)
+    cn_arr = np.array(cn_match_sigma)
+    cs_arr = np.array(cs_match_sigma)
+    eps = 1e-12
+    peak_a = np.max(np.abs(ca_arr)) + eps
+    peak_n = np.max(np.abs(cn_arr)) + eps
+    peak_s = np.max(np.abs(cs_arr)) + eps
+
+    print(f"peaks: Ca: {peak_a:.3f}  Cn: {peak_n:.3f}  Cs: {peak_s:.3f}")
+    error_C_A_sigma = (np.abs(C_A_arr - ca_arr) / peak_a * 100).tolist()
+    error_C_N_sigma = (np.abs(C_N_arr + cn_arr) / peak_n * 100).tolist()
+    error_C_S_sigma = (np.abs(C_S_arr + cs_arr) / peak_s * 100).tolist()
+
+    # Total drag-coefficient error (magnitude, never crosses zero -> plain %).
+    cd_rt_arr = np.array(cd_rt_sigma)
+    cd_ana_arr = np.array(cd_ana_sigma)
+    error_cd_sigma = np.abs(cd_rt_arr - cd_ana_arr) / (np.abs(cd_ana_arr) + eps) * 100
+
+    print(f"[sigma={sigma}] max error %  |  "
+          f"C_A={max(error_C_A_sigma):.3f}  C_N={max(error_C_N_sigma):.3f}  "
+          f"C_S={max(error_C_S_sigma):.3f}  |  Cd(total)={error_cd_sigma.max():.3f}")
 
     C_A_list.append(C_A_sigma)
     C_N_list.append(C_N_sigma)
@@ -187,7 +224,7 @@ for sigma in sigma_list:
         C_S_ana.append(-C_S)
         C_N_ana.append(C_N)
 
-        print(f"    beta={beta_ang:3.0f}°: C_A={C_A:7.4f}, C_S={C_S:7.4f}, C_N={C_N:7.4f}")
+        # print(f"    beta={beta_ang:3.0f}°: C_A={C_A:7.4f}, C_S={C_S:7.4f}, C_N={C_N:7.4f}")
 
     C_A_sigma_analytic.append(C_A_ana)
     C_S_sigma_analytic.append(C_S_ana)

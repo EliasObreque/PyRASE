@@ -90,6 +90,41 @@ def get_ann_seeds(results):
     return t_ann, seeds
 
 
+def print_error_table(folder):
+    """Print final propagation error vs ground truth for each model and altitude."""
+    alt_data = load_altitudes(folder)
+    altitudes = sorted(alt_data.keys())
+    if not altitudes:
+        print(f"No altitude data found in {folder}")
+        return
+
+    print(f"\nFinal error vs ground truth: {folder}")
+    for a in altitudes:
+        results = alt_data[a]
+        gt = results.get('ground_truth')
+        if gt is None:
+            continue
+        r_gt = gt['states'][:, :3]
+        v_gt = gt['states'][:, 3:6]
+        print(f"\nALTITUDE: {a} km")
+
+        for model, label in [('spherical', 'SPHERICAL'), ('nplate', 'N-PLATE')]:
+            if model in results:
+                st = results[model]['states']
+                n = min(len(r_gt), len(st))
+                perr = compute_position_error(r_gt[:n], st[:n, :3])
+                verr = compute_velocity_error(v_gt[:n], st[:n, 3:6])
+                print(f"  {label:<10} pos final: {perr[-1]/1000:.4f} km   |   "
+                      f"vel final: {verr[-1]:.6f} m/s")
+
+        t_ann, seeds = get_ann_seeds(results)
+        if seeds:
+            n = min(len(r_gt), min(len(s) for s in seeds))
+            perr = np.array([compute_position_error(r_gt[:n], s[:n, :3])[-1] for s in seeds])
+            verr = np.array([compute_velocity_error(v_gt[:n], s[:n, 3:6])[-1] for s in seeds])
+            print(f"  {'ANN':<10} pos final: {perr.mean()/1000:.4f} +/- {perr.std()/1000:.4f} km   |   "
+                  f"vel final: {verr.mean():.6f} +/- {verr.std():.6f} m/s   (mean +/- 1sigma over seeds)")
+
 def plot_error(folder, pert, log_scale=True, save_path=None):
     """Position and velocity error vs GT, all available altitudes, monitor style."""
     if save_path is None:
@@ -294,7 +329,7 @@ def main():
         raise SystemExit(1)
 
     plot_error(folder, args.pert)
-
+    print_error_table(folder)
     alt_data = load_altitudes(folder)
     if not alt_data:
         print(f"No altitude folders found in {folder}; skipping Hill-frame plots")

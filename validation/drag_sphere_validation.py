@@ -32,19 +32,9 @@ print("="*70)
 print("TESTING NRLMSISE-00 AT DIFFERENT ALTITUDES")
 print("="*70)
 
-t = '2015-01-19 00:00:00' # time(UTC)
-
-altitudes = [100, 200, 250, 300, 400, 500, 600]
-
-print(f"\n{'Alt (km)':<10} {'T (K)':<15} {'Density (kg/m³)':<20} {'MM (g)':<15} {'R* (J/(kg·K))':<15}")
-print("-"*45)
-
-for alt in altitudes:
-    T, rho, m_particle, R_specific = get_atmospheric_condition(t, alt)
-    print(f"{alt:<10} {T:<15.1f} {rho:<20.3e} {m_particle * 1000:<15.4f} {R_specific:<15.4f}")
-
+t = "2025-10-23T12:00:00" # time(UTC)
 # Atmospheric conditions (200 km altitude, moderate solar activity)
-altitude = 200  # m
+altitude = 250  # km
 T, rho, m_particle, R_specific = get_atmospheric_condition(t, altitude)
 rho_inf = rho  # kg/m^3 (from NRLMSISE-00 for 200km)
 
@@ -52,18 +42,18 @@ r = R_earth + altitude  # km
 V_orbit = np.sqrt(mu / r)  # km/s
 
 
-v_inf = 7784.0  # m/s (orbital velocity at 200 km)
+v_inf = np.sqrt(mu / (R_earth + altitude)) * 1000.0  # m/s (orbital velocity at 200 km)
 T_inf = T  # K (atmospheric temperature at 200 km)
 T_wall = 300.0  # K (satellite wall temperature)
 
 
 # Gas-Surface Interaction (CLL model)
-sigma_N = 1.0  # Normal momentum accommodation coefficient
-sigma_T = 1.0  # Tangential momentum accommodation coefficient
+sigma_N = 0.5  # Normal momentum accommodation coefficient
+sigma_T = 0.5  # Tangential momentum accommodation coefficient
 # NOTE: For sigma_N = sigma_T = 1.0, this is diffuse reflection
 
 # Derived parameters
-v_m = np.sqrt(2.0 * kB * T_wall / m_particle)  # Most probable molecular speed
+v_m = np.sqrt(2.0 * kB * T_inf / m_particle)  # Most probable molecular speed
 s = v_inf / v_m  # Speed ratio
 q_inf = 0.5 * rho_inf * v_inf ** 2  # Dynamic pressure
 

@@ -149,7 +149,7 @@ def compute_ann_data(mesh, sphere_vectors:np.ndarray, sim_data: dict,
             mesh = ensure_mesh_resolution(mesh, res_x, res_y)
 
         for r_inout in tqdm(sphere_vectors, "Computation of perturbation", N_SAMPLE):
-            res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=0)
+            res_prop = compute_ray_tracing_fast_optimized(mesh, r_inout, res_x, res_y, verbose=1)
             if not force_area:
                 A_ref = np.sum(res_prop.get("area_proj", A_ref))
 

@@ -8,7 +8,7 @@ import pyvista as pv
 import numpy as np
 from scipy.special import erf
 from core.drag_models import *
-t = '2015-01-19 00:00:00'  # UTC
+t = "2025-10-23T12:00:00"  # UTC
 
 # Atmospheric conditions (200 km altitude, moderate solar activity)
 altitude = 200e3  # m

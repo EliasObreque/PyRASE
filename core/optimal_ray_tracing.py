@@ -328,8 +328,9 @@ def fill_gaps_by_spatial_interpolation_optimized(res_prop, max_gap_size=2, verbo
         return res_prop
     
     if verbose:
-        print(f"Filled {len(filled_points)} isolated gap pixels by interpolation")
-
+        total_px = len(hit_points) + len(filled_points)
+        print(f"Filled {len(filled_points)} isolated gap pixels by interpolation "
+              f"[{len(filled_points) / total_px * 100.0:.3f}%]")
     # Vectorized normalization
     filled_normals = np.array(filled_normals)
     filled_normals = filled_normals / np.linalg.norm(filled_normals, axis=1, keepdims=True)

@@ -17,7 +17,7 @@ v_inf = 7500
 T_wall = 300
 T_inf = 973
 
-t = '2015-01-19 00:00:00' # time(UTC)
+t = "2025-10-23T12:00:00" # time(UTC)
 
 _, rho, m_particle, r_specific = get_atmospheric_condition(t, 250)
 q_inf = 0.5 * rho * v_inf ** 2

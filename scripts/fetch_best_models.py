@@ -36,7 +36,7 @@ from collections import defaultdict
 
 SSH_HOST = "mndc5@higgs"
 REMOTE_PATH = "/hpcfs/home/mndc5/ml-base-model-for-drag-and-srp/results/optimization"
-LOCAL_BASE = os.path.abspath("results/optimization")
+LOCAL_BASE = os.path.abspath("../results/optimization")
 NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
 
 # Files copied for EVERY state (globals / comparison). No per-seed curves.

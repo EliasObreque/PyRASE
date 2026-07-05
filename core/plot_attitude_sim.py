@@ -88,8 +88,45 @@ def quat_angle_error(q_ref, q_test):
     dot = np.clip(dot, 0, 1)
     return np.degrees(2 * np.arccos(dot))
 
+def print_error_table(folder, t_max_h=None):
+    """Print final attitude error vs ground truth for each model and altitude."""
+    alt_data = load_altitudes(folder)
+    altitudes = sorted(alt_data.keys())
+    if not altitudes:
+        print(f"No altitude data found in {folder}")
+        return
 
-def plot_error(folder, pert, log_scale=True, save_path=None):
+    print(f"\nFinal error vs ground truth: {folder}")
+    for a in altitudes:
+        results = alt_data[a]
+        gt = results.get('ground_truth')
+        if gt is None:
+            continue
+        q_gt = gt['states'][:, :4]
+        w_gt = gt['states'][:, 4:7]
+        print(f"\nALTITUDE: {a} km")
+
+        if 'nplate' in results:
+            st = results['nplate']['states']
+            n = min(len(q_gt), len(st))
+            if t_max_h is not None:
+                n = min(n, int(np.searchsorted(gt['t'], t_max_h * 3600.0, side='right')))
+            aerr = quat_angle_error(q_gt[:n], st[:n, :4])
+            werr = np.linalg.norm(st[:n, 4:7] - w_gt[:n], axis=1)
+            print(f"  {'N-PLATE':<10} att final: {aerr[-1]:.4f} deg   |   "
+                  f"|dw| final: {werr[-1]:.3e} rad/s")
+
+        t_ann, seeds = get_ann_seeds(results)
+        if seeds:
+            n = min(len(q_gt), min(len(s) for s in seeds))
+            if t_max_h is not None:
+                n = min(n, int(np.searchsorted(t_ann, t_max_h * 3600.0, side='right')))
+            aerr = np.array([quat_angle_error(q_gt[:n], s[:n, :4])[-1] for s in seeds])
+            werr = np.array([np.linalg.norm(s[:n, 4:7] - w_gt[:n], axis=1)[-1] for s in seeds])
+            print(f"  {'ANN':<10} att final: {aerr.mean():.4f} +/- {aerr.std():.4f} deg   |   "
+                  f"|dw| final: {werr.mean():.3e} +/- {werr.std():.3e} rad/s   (mean +/- 1sigma over seeds)")
+
+def plot_error(folder, pert, log_scale=True, save_path=None, t_max_h=None):
     """Attitude error and angular-velocity error vs GT, all available altitudes."""
     if save_path is None:
         save_path = os.path.join(folder, 'attitude_error.png')
@@ -118,6 +155,8 @@ def plot_error(folder, pert, log_scale=True, save_path=None):
         t_ann, seeds = get_ann_seeds(results)
         if seeds:
             n = min(len(q_gt), min(len(s) for s in seeds))
+            if t_max_h is not None:
+                n = min(n, int(np.searchsorted(t_ann, t_max_h * 3600.0, side='right')))
             aerr = np.array([quat_angle_error(q_gt[:n], s[:n, :4]) for s in seeds])
             werr = np.array([np.linalg.norm(s[:n, 4:7] - w_gt[:n], axis=1) for s in seeds])
             am, as_ = aerr.mean(axis=0), aerr.std(axis=0)
@@ -133,6 +172,8 @@ def plot_error(folder, pert, log_scale=True, save_path=None):
         if 'nplate' in results:
             st = results['nplate']['states']
             n = min(len(q_gt), len(st))
+            if t_max_h is not None:
+                n = min(n, int(np.searchsorted(t_gt, t_max_h * 3600.0, side='right')))
             ax_att.plot(t_gt[:n] / 3600, quat_angle_error(q_gt[:n], st[:n, :4]),
                         '--', color=c, linewidth=1.5)
             ax_w.plot(t_gt[:n] / 3600, np.linalg.norm(st[:n, 4:7] - w_gt[:n], axis=1),
@@ -188,6 +229,8 @@ def main():
                         help='Config subfolder suffix, e.g. 7, 32, or df7_dt7_sf7_st7')
     parser.add_argument('--data', default=NEW_DATA,
                         help=f'Dataset folder name (default: {NEW_DATA})')
+    parser.add_argument('--t-max-h', type=float, default=1,
+                        help='Truncate to first t_max_h hours before error/plot (default: full window)')
     args = parser.parse_args()
 
     folder = os.path.join(SIM_BASE, args.data, args.sim, f"config_{args.config}")
@@ -195,7 +238,8 @@ def main():
         print(f"Directory not found: {folder}")
         raise SystemExit(1)
 
-    plot_error(folder, args.pert)
+    plot_error(folder, args.pert, t_max_h=args.t_max_h)
+    print_error_table(folder, t_max_h=args.t_max_h)
     plt.show()
 
 

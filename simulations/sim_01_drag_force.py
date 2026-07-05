@@ -22,8 +22,10 @@ from models.satellite_geometries import get_sat
 from core.orbit_propagation import propagate_orbit, kepler_state, MU_EARTH, R_EARTH
 from core.ann_tools import load_ann_models
 
-ALTITUDES_KM = [200, 300, 400]
+ALTITUDES_KM = [250, 350, 450]
 N_SEEDS = 5
+SKIP_NPLATE = False
+ONLY_NPLATE = False
 DEFAULT_CONFIG = 7
 NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
 OPT_BASE = "results/optimization/" + NEW_DATA
@@ -39,7 +41,7 @@ def build_sim_data(alt_km):
         "diffuse_srp": 0.6,
         "alt_km": alt_km,
         "time_str": "2025-10-23T12:00:00",
-        "v_inf": 7500.0,
+        "v_inf": np.sqrt(398600.4 / (6371 + alt_km)) * 1000.0,
         "jd": 2460972.0,
     }
 
@@ -100,48 +102,52 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, 
     }
 
     # 1. Ground Truth (mesh already in meters)
-    print(f"\n  [GT] alt={alt_km} km")
-    run_model({**base_params, 'model_type': 'ground_truth', 'mesh': mesh,
-               'res_x': 750, 'res_y': 750, 'sim_data': sim_data.copy()},
-              state0, duration_s, output_dt, out_dir, 'ground_truth',
-              f'GT {alt_km}km', method, rtol, atol)
+    if not ONLY_NPLATE:
+        print(f"\n  [GT] alt={alt_km} km")
+        run_model({**base_params, 'model_type': 'ground_truth', 'mesh': mesh,
+                   'res_x': 750, 'res_y': 750, 'sim_data': sim_data.copy()},
+                  state0, duration_s, output_dt, out_dir, 'ground_truth',
+                  f'GT {alt_km}km', method, rtol, atol)
 
     # 2. N-plate (faces in SI)
-    print(f"  [N-plate] alt={alt_km} km")
-    run_model({**base_params, 'model_type': 'nplate',
-               'nplate_faces': meta['nplate_faces_m'], 'sim_data': sim_data.copy()},
-              state0, duration_s, output_dt, out_dir, 'nplate',
-              f'Nplate {alt_km}km', method, rtol, atol)
+    if not SKIP_NPLATE:
+        print(f"  [N-plate] alt={alt_km} km")
+        run_model({**base_params, 'model_type': 'nplate',
+                   'nplate_faces': meta['nplate_faces_m'], 'sim_data': sim_data.copy()},
+                  state0, duration_s, output_dt, out_dir, 'nplate',
+                  f'Nplate {alt_km}km', method, rtol, atol)
 
     # 3. Spherical (A_ref in SI)
-    print(f"  [Spherical] alt={alt_km} km")
-    run_model({**base_params, 'model_type': 'spherical', 'sim_data': sim_data.copy()},
-              state0, duration_s, output_dt, out_dir, 'spherical',
-              f'Sph {alt_km}km', method, rtol, atol)
+    if not ONLY_NPLATE:
+        print(f"  [Spherical] alt={alt_km} km")
+        run_model({**base_params, 'model_type': 'spherical', 'sim_data': sim_data.copy()},
+                  state0, duration_s, output_dt, out_dir, 'spherical',
+                  f'Sph {alt_km}km', method, rtol, atol)
 
     # 4. ANN — 5 seeds in parallel
-    print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds")
-    seed_args = []
-    for s in range(N_SEEDS):
-        model_path = os.path.join(OPT_BASE, "drag_f", f"config_{config_id}",
-                                   f"seed_{s}", "model.pkl")
-        seed_args.append((s, model_path, state0, sim_data, base_params,
-                          duration_s, output_dt, method, rtol, atol, out_dir))
-    with Pool(N_SEEDS) as pool:
-        results = pool.map(_run_ann_seed, seed_args)
-    for seed_idx, elapsed in results:
-        print(f"    seed {seed_idx}: {elapsed:.1f}s")
+    if not ONLY_NPLATE:
+        print(f"  [ANN] alt={alt_km} km, {N_SEEDS} seeds")
+        seed_args = []
+        for s in range(N_SEEDS):
+            model_path = os.path.join(OPT_BASE, "drag_f", f"config_{config_id}",
+                                       f"seed_{s}", "model.pkl")
+            seed_args.append((s, model_path, state0, sim_data, base_params,
+                              duration_s, output_dt, method, rtol, atol, out_dir))
+        with Pool(N_SEEDS) as pool:
+            results = pool.map(_run_ann_seed, seed_args)
+        for seed_idx, elapsed in results:
+            print(f"    seed {seed_idx}: {elapsed:.1f}s")
 
 
 def main():
-    global NEW_DATA, OPT_BASE, RESULT_DIR
+    global NEW_DATA, OPT_BASE, RESULT_DIR, SKIP_NPLATE, ONLY_NPLATE
     parser = argparse.ArgumentParser(description="Sim 01: Drag Force Orbit Propagation")
     parser.add_argument('--duration', type=float, default=1440,
                         help='Duration in minutes (default: 1440 = 24h)')
     parser.add_argument('--output-dt', type=float, default=1.0,
                         help='Output cadence in seconds (default: 1.0)')
-    parser.add_argument('--method', type=str, default='DOP853',
-                        help='Integration method (default: DOP853)')
+    parser.add_argument('--method', type=str, default='RK45',
+                        help='Integration method (default: RK45)')
     parser.add_argument('--rtol', type=float, default=1e-10,
                         help='Relative tolerance (default: 1e-10)')
     parser.add_argument('--atol', type=float, default=1e-12,
@@ -154,7 +160,15 @@ def main():
                         help='Dataset folder name (default: %(default)s)')
     parser.add_argument('--geometry', type=str, default='6u_deploy',
                         help='Geometry key passed to get_sat (default: %(default)s)')
+    parser.add_argument('--skip-nplate', action='store_true',
+                        help='Run every model except the N-plate baseline')
+    parser.add_argument('--only-nplate', action='store_true',
+                        help='Run only the N-plate baseline (adds it to existing results)')
     args = parser.parse_args()
+    SKIP_NPLATE = args.skip_nplate
+    ONLY_NPLATE = args.only_nplate
+    if SKIP_NPLATE and ONLY_NPLATE:
+        raise SystemExit("--skip-nplate and --only-nplate are mutually exclusive")
 
     NEW_DATA = args.dataset
     OPT_BASE = "results/optimization/" + NEW_DATA

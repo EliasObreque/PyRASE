@@ -101,10 +101,10 @@ THRESHOLD_VALUE = None
 # ==========================
 
 LAYERS_LIST = [4, 6, 8]
-HIDDEN_LIST = [4, 8, 12, 16, 24]
+HIDDEN_LIST = [4, 8, 12]
 ACT_LIST = ["tanh"]
-LR_LIST = [1e-2, 1e-3]
-BATCH_LIST = [64, 128]
+LR_LIST = [1e-3]
+BATCH_LIST = [64]
 
 # Seeds vary initialization only; split is fixed
 SPLIT_SEED = 42
@@ -119,7 +119,7 @@ WEIGHT_DECAY = 1e-4
 N_WORKERS = int(os.environ.get("SLURM_CPUS_PER_TASK", max(1, cpu_count() - 4)))
 
 # Device
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+DEVICE = torch.device("cpu") # "cuda" if torch.cuda.is_available() else
 
 # ==========================
 # LOAD DATA (GLOBAL, constant across states)

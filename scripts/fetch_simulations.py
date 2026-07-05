@@ -31,7 +31,7 @@ import subprocess
 
 SSH_HOST = "mndc5@higgs"
 REMOTE_PATH = "/hpcfs/home/mndc5/ml-base-model-for-drag-and-srp/results/simulations"
-LOCAL_BASE = os.path.abspath("results/simulations")
+LOCAL_BASE = os.path.abspath("../results/simulations")
 NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
 
 SSH_SOCKET = "/tmp/fetch_sim_higgs_%r@%h:%p"
