@@ -122,7 +122,7 @@ if test_res or not os.path.exists(file_data):
                 pixel_height = res_prop['pixel_height']
                 pixel_area = pixel_width * pixel_height
                 cos_th = res_prop['cos_th']
-                A_surf = -pixel_area / cos_th
+                A_surf = res_prop['area_proj']
                 
                 area = np.sum(A_surf)
                 area_error = np.abs((area - A_half_surf) / A_half_surf) * 100

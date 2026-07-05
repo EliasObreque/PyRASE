@@ -252,6 +252,14 @@ def _build_aqua_b():
         [-88.108, 82940.322, 4719.126],
         [2286.619, 4719.126, 11324.554],
     ])
+
+    R_y180 = np.array([
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, 0, -1]
+    ])
+
+    I_body = R_y180 @ I_body @ R_y180.T
     com_m = np.zeros(3)  # geometry origin used as reference
 
     meta = {

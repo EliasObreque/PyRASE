@@ -48,8 +48,8 @@ T_wall = 300.0  # K (satellite wall temperature)
 
 
 # Gas-Surface Interaction (CLL model)
-sigma_N = 0.5  # Normal momentum accommodation coefficient
-sigma_T = 0.5  # Tangential momentum accommodation coefficient
+sigma_N = 0.8  # Normal momentum accommodation coefficient
+sigma_T = 0.8  # Tangential momentum accommodation coefficient
 # NOTE: For sigma_N = sigma_T = 1.0, this is diffuse reflection
 
 # Derived parameters
@@ -61,11 +61,11 @@ q_inf = 0.5 * rho_inf * v_inf ** 2  # Dynamic pressure
 # ============================================================================
 # MESH GENERATION
 # ============================================================================
-res_x = res_y = 500  # Ray tracing resolution
-mesh = pv.Icosphere(nsub=8, radius=R_sphere)# pv.Sphere(radius=R_sphere, theta_resolution=50, phi_resolution=50)
+res_x = res_y = 100  # Ray tracing resolution
+mesh = pv.Icosphere(nsub=2, radius=R_sphere)# pv.Sphere(radius=R_sphere, theta_resolution=50, phi_resolution=50)
 mesh = mesh.triangulate().clean()
 mesh = mesh.compute_normals(cell_normals=True, point_normals=False, inplace=False)
-
+mesh.plot(show_edges=True)
 # Flow direction (along +X axis)
 r_inout = np.array([1, 0, 0])
 r_inout = r_inout / np.linalg.norm(r_inout)
@@ -115,14 +115,13 @@ Cd_raytraced = np.linalg.norm(F_drag_total) / (q_inf * A_ref)
 # ============================================================================
 # Sentman analytical solution for sphere
 T_ratio = T_wall / T_inf
-Cd_sentman = get_sphere_drag_coefficient(s, T_ratio, sigma_N, sigma_T)
-# Cd_sentman = compute_sphere_drag_sentman(s, 1.0, T_wall, T_inf)
+Cd_hart = get_sphere_drag_coefficient(s, T_ratio, sigma_N, sigma_T)
 
 # Drag force from analytical solution
-F_drag_sentman = Cd_sentman * q_inf * A_ref * ray_dir
+F_drag_sentman = Cd_hart * q_inf * A_ref * ray_dir
 
 # Relative errors
-rel_err_Cd = abs(Cd_raytraced - Cd_sentman) / Cd_sentman * 100
+rel_err_Cd = abs(Cd_raytraced - Cd_hart) / Cd_hart * 100
 rel_err_F = np.linalg.norm(F_drag_total - F_drag_sentman) / np.linalg.norm(F_drag_sentman) * 100
 
 # Expected Cd range for validation (from literature)
@@ -150,7 +149,7 @@ print(f"  Dynamic pressure:   {q_inf:.4e} Pa")
 print("\n" + "-" * 70)
 print("DRAG COEFFICIENT (Cd):")
 print(f"  Ray-traced (FEM):      {Cd_raytraced:.6f}")
-print(f"  Sentman analytical:    {Cd_sentman:.6f}")
+print(f"  Hart 2017 analytical:    {Cd_hart:.6f}")
 print(f"  Expected range:        {Cd_expected_range[0]:.2f} - {Cd_expected_range[1]:.2f}")
 print(f"  → Error:               {rel_err_Cd:.3f}%")
 

@@ -342,7 +342,7 @@ def compute_sphere_drag_sentman(s, alpha_E, T_w, T_inf):
 
 def get_sphere_drag_coefficient(s, T_ratio, sigma_N, sigma_T):
     """
-    CLL drag coefficient for a sphere in free molecular flow
+    Hart drag coefficient for a sphere in free molecular flow
 
     Parameters:
     -----------
@@ -381,7 +381,7 @@ def get_sphere_drag_coefficient(s, T_ratio, sigma_N, sigma_T):
     )
 
     # Second line of the equation
-    term2 = (sigma_N / (3.0 * s)) * sqrt_Tw_Tinf * (1.0 + erf_s)
+    term2 = (sigma_N / (3.0 * s)) * np.sqrt(np.pi) * sqrt_Tw_Tinf * (1.0 + erf_s)
 
     term3 = (2.0 - sigma_N) / (2.0 * s2)
 
