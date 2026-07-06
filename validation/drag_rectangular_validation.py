@@ -183,7 +183,12 @@ for sigma in sigma_list:
 
     print(f"[sigma={sigma}] max error %  |  "
           f"C_A={max(error_C_A_sigma):.3f}  C_N={max(error_C_N_sigma):.3f}  "
-          f"C_S={max(error_C_S_sigma):.3f}  |  Cd(total)={error_cd_sigma.max():.3f}")
+          f"C_S={max(error_C_S_sigma):.3f}  |  Cd(total)={error_cd_sigma.max():.3f}"
+          f"C_A_min={min(error_C_A_sigma):.3f}  C_N_min={min(error_C_N_sigma):.3f}"
+          f"C_S_min={min(error_C_S_sigma):.3f} | Cd(total)_min={error_cd_sigma.min():.3f}"
+          f"C_A_mean={np.mean(error_C_A_sigma):.3f}  C_N_mean={np.mean(error_C_N_sigma):.3f}"
+          f"C_S_mean={np.mean(error_C_S_sigma):.3f} | Cd(total)_mean={error_cd_sigma.mean():.3f}"
+          )
 
     C_A_list.append(C_A_sigma)
     C_N_list.append(C_N_sigma)

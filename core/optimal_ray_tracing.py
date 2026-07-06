@@ -151,43 +151,45 @@ def compute_ray_tracing_fast_optimized(mesh: pv.PolyData, r_source: np.ndarray,
                                                                 max_gap_size=10,
                                                                 verbose=verbose)
 
-    cell_ids_f = res_prop['cell_ids']
+    # cell_ids_f = res_prop['cell_ids']
     cos_th_f = res_prop['cos_th']
 
     # Real area of each cell in the mesh
-    cell_sizes = mesh.compute_cell_sizes(length=False, volume=False)
-    cell_area_all = np.asarray(cell_sizes['Area'], dtype=np.float64)
+    # cell_sizes = mesh.compute_cell_sizes(length=False, volume=False)
+    # cell_area_all = np.asarray(cell_sizes['Area'], dtype=np.float64)
 
     # Raw projected area per hit (unclamped)
     raw_area = np.abs(px_area / cos_th_f)
 
-    # Separate gap-filled pixels (cell_id == -1) from real hits
-    valid_mask = cell_ids_f >= 0
-    valid_ids = cell_ids_f[valid_mask]
+    # # Separate gap-filled pixels (cell_id == -1) from real hits
+    # valid_mask = cell_ids_f >= 0
+    # valid_ids = cell_ids_f[valid_mask]
+    #
+    # # Per-cell: sum of raw areas attributed by all rays hitting that cell
+    # unique_cells, inverse_idx = np.unique(valid_ids, return_inverse=True)
+    # raw_sum_per_cell = np.zeros(len(unique_cells), dtype=np.float64)
+    # np.add.at(raw_sum_per_cell, inverse_idx, raw_area[valid_mask])
+    #
+    # # Real area of each unique cell
+    # real_area_per_cell = cell_area_all[unique_cells]
+    #
+    # # Scale factor: if rays over-attribute, scale down proportionally
+    # scale = np.ones(len(unique_cells), dtype=np.float64)
+    # over_mask = raw_sum_per_cell > real_area_per_cell
+    # scale[over_mask] = real_area_per_cell[over_mask] / raw_sum_per_cell[over_mask]
+    #
+    # # Apply per-hit: each hit gets its raw_area scaled by its cell's factor
+    # Area_r = raw_area.copy()
+    # Area_r[valid_mask] = raw_area[valid_mask] * scale[inverse_idx]
+    #
+    # # Gap-filled pixels: cap at max neighbor area (conservative fallback)
+    # gap_mask = ~valid_mask
+    # if gap_mask.any():
+    #     Area_r[gap_mask] = px_area
+    #
+    # res_prop['area_proj'] = Area_r
 
-    # Per-cell: sum of raw areas attributed by all rays hitting that cell
-    unique_cells, inverse_idx = np.unique(valid_ids, return_inverse=True)
-    raw_sum_per_cell = np.zeros(len(unique_cells), dtype=np.float64)
-    np.add.at(raw_sum_per_cell, inverse_idx, raw_area[valid_mask])
-
-    # Real area of each unique cell
-    real_area_per_cell = cell_area_all[unique_cells]
-
-    # Scale factor: if rays over-attribute, scale down proportionally
-    scale = np.ones(len(unique_cells), dtype=np.float64)
-    over_mask = raw_sum_per_cell > real_area_per_cell
-    scale[over_mask] = real_area_per_cell[over_mask] / raw_sum_per_cell[over_mask]
-
-    # Apply per-hit: each hit gets its raw_area scaled by its cell's factor
-    Area_r = raw_area.copy()
-    Area_r[valid_mask] = raw_area[valid_mask] * scale[inverse_idx]
-
-    # Gap-filled pixels: cap at max neighbor area (conservative fallback)
-    gap_mask = ~valid_mask
-    if gap_mask.any():
-        Area_r[gap_mask] = px_area
-
-    res_prop['area_proj'] = Area_r
+    res_prop['area_proj'] = raw_area
     return res_prop
 
 

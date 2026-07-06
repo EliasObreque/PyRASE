@@ -61,8 +61,8 @@ q_inf = 0.5 * rho_inf * v_inf ** 2  # Dynamic pressure
 # ============================================================================
 # MESH GENERATION
 # ============================================================================
-res_x = res_y = 100  # Ray tracing resolution
-mesh = pv.Icosphere(nsub=2, radius=R_sphere)# pv.Sphere(radius=R_sphere, theta_resolution=50, phi_resolution=50)
+res_x = res_y = 500  # Ray tracing resolution
+mesh = pv.Icosphere(nsub=8, radius=R_sphere)# pv.Sphere(radius=R_sphere, theta_resolution=50, phi_resolution=50)
 mesh = mesh.triangulate().clean()
 mesh = mesh.compute_normals(cell_normals=True, point_normals=False, inplace=False)
 mesh.plot(show_edges=True)

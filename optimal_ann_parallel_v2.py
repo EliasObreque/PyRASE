@@ -101,10 +101,10 @@ THRESHOLD_VALUE = None
 # ==========================
 
 LAYERS_LIST = [4, 6, 8]
-HIDDEN_LIST = [4, 8, 12]
+HIDDEN_LIST = [4, 8, 12, 16, 24]
 ACT_LIST = ["tanh"]
-LR_LIST = [1e-3]
-BATCH_LIST = [64]
+LR_LIST = [1e-2, 1e-3]
+BATCH_LIST = [64, 128]
 
 # Seeds vary initialization only; split is fixed
 SPLIT_SEED = 42
