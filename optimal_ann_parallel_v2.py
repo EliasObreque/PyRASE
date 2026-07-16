@@ -91,7 +91,7 @@ else:
 BASE_NAME_FILE = Path(DATA_PATH).stem
 
 # States to train, one full search each
-STATES = ['drag_f', 'drag_t', 'srp_f', 'srp_t']
+STATES = ['drag_f', 'drag_t']#, 'srp_f', 'srp_t']
 
 # Threshold for filtering near-zero values
 THRESHOLD_VALUE = None
@@ -116,7 +116,7 @@ PATIENCE = int(min(100, EPOCHS * 0.1))
 WEIGHT_DECAY = 1e-4
 
 # Parallelization settings
-N_WORKERS = int(os.environ.get("SLURM_CPUS_PER_TASK", max(1, cpu_count() - 4)))
+N_WORKERS = 5#int(os.environ.get("SLURM_CPUS_PER_TASK", max(1, cpu_count() - 4)))
 
 # Device
 DEVICE = torch.device("cpu") # "cuda" if torch.cuda.is_available() else

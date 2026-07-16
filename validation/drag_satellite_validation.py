@@ -119,7 +119,7 @@ def check_orientation(mesh_stl, faces, label="6U CubeSat"):
 v_inf = 7500.0
 T_wall = 300.0
 alt_km = 250.0
-t_str = "2015-01-19 00:00:00"
+t_str = "2025-10-23T12:00:00"
 
 sigma_list = [0, 0.25, 0.5, 0.75, 1.0]
 beta_list = np.arange(-195, 195 + 15, 15)

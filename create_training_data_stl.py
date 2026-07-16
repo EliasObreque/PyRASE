@@ -42,7 +42,7 @@ pl.show()
 res_x = 750
 res_y = 750
 # Sphere samples
-N_SAMPLE = 20000
+N_SAMPLE = 10000
 
 MANUL_VECTOR = False
 
@@ -53,7 +53,7 @@ else:
     # target_angles, sphere_vectors = yaw_sweep(n_points=100, yaw_range_deg=180.0)
 
 
-OUT_FILENAME = f"./results/data/aqua_b_data_{res_y}_sample_{N_SAMPLE}_test"
+OUT_FILENAME = f"./results/data/aqua_b_data_{res_y}_sample_{N_SAMPLE}"
 
 A_ref = (lx*ly + ly*lz + lz*lz) / 3
 data_mesh = {}

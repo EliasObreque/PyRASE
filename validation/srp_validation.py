@@ -21,7 +21,7 @@ input_vector = [np.array([-1, 0, 0]),
                 np.array([-1, 0, 0]),
                 np.array([-1, -1, 0])]
 
-res_ = 50
+
 res_x = res_y = 500
 A_proj_2d_sphere = 4.0
 P_srp = 4.56e-6  # N/m^2 (solar radiation pressure at 1 AU)

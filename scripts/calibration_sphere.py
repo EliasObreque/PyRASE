@@ -48,7 +48,7 @@ area_paper = 0.2817
 
 R_m = np.sqrt(area_paper / np.pi)
 print(f"Sphere radius: {R_m}")
-A_proj_2d_sphere = np.pi * R_m**2
+A_proj_2d_sphere = np.pi * R_m ** 2
 A_3d_surf_total = 4 * np.pi * (R_m) ** 2
 A_half_surf = A_3d_surf_total * 0.5
 
@@ -66,23 +66,25 @@ def generate_random_unit_vectors(n):
         # Use spherical coordinates for uniform distribution
         theta = np.random.uniform(0, 2 * np.pi)
         phi = np.arccos(np.random.uniform(-1, 1))
-        
+
         x = np.sin(phi) * np.cos(theta)
         y = np.sin(phi) * np.sin(theta)
         z = np.cos(phi)
-        
+
         vec = np.array([x, y, z])
         vectors.append(vec / np.linalg.norm(vec))
     return vectors
 
 
 if test_res or not os.path.exists(file_data):
-    mesh_res = [50, 100, 250, 500]
+    mesh_res = [1, 2, 3, 4]  # icosphere subdivision levels (nsub): 80, 320, 1280, 5120 faces
     resolutions_px = [100, 200, 300, 400, 500, 750, 1000]
 
     # Warm the code to remove artifacts on the initialization
     mesh = pv.Sphere(radius=R_m, theta_resolution=10, phi_resolution=10, end_theta=360)
     compute_ray_tracing_fast_optimized(mesh, np.array([0, 0, -1]), 50, 50, 50)
+
+
     # ====================
 
     def get_performance_mesh_statistical(res_mesh_, n_samples=N_SAMPLES, show_mesh=False, save_3d=False):
@@ -90,8 +92,9 @@ if test_res or not os.path.exists(file_data):
         Calculate area errors and timing for multiple random ray directions.
         Returns mean and std for both metrics.
         """
-        mesh = pv.Sphere(radius=R_m, theta_resolution=res_mesh_, phi_resolution=res_mesh_, end_theta=360)
+        mesh = pv.Icosphere(nsub=res_mesh_, radius=R_m)
         mesh = mesh.triangulate().clean()
+        n_cells = mesh.n_cells  # real face count after clean() (rotation does not change topology)
         mesh.rotate_x(-45, inplace=True)
         mesh = mesh.compute_normals(cell_normals=True, point_normals=False, inplace=False)
 
@@ -106,46 +109,49 @@ if test_res or not os.path.exists(file_data):
         for res in tqdm(resolutions_px, desc=f"Mesh res {res_mesh_}"):
             res_x = res
             res_y = res
-            
+
             # Collect results for all ray directions
             area_errors_samples = []
             time_samples = []
-            
+
             for ray_dir in ray_directions:
                 t0 = time.time()
                 res_prop = compute_ray_tracing_fast_optimized(mesh, ray_dir, res_x, res_y)
                 elapsed = time.time() - t0
                 time_samples.append(elapsed)
-                
+
                 # Calculate area error
                 pixel_width = res_prop['pixel_width']
                 pixel_height = res_prop['pixel_height']
                 pixel_area = pixel_width * pixel_height
                 cos_th = res_prop['cos_th']
                 A_surf = res_prop['area_proj']
-                
+
                 area = np.sum(A_surf)
                 area_error = np.abs((area - A_half_surf) / A_half_surf) * 100
                 area_errors_samples.append(area_error)
-            
+
             # Calculate statistics
             area_errors_mean.append(np.mean(area_errors_samples))
             area_errors_std.append(np.std(area_errors_samples))
             time_mean.append(np.mean(time_samples))
             time_std.append(np.std(time_samples))
-            
-            print(f"[yellow]Res {res}: Area error = {np.mean(area_errors_samples):.3f} +/- {np.std(area_errors_samples):.3f} %[/yellow]")
+
+            print(
+                f"[yellow]Res {res}: Area error = {np.mean(area_errors_samples):.3f} +/- {np.std(area_errors_samples):.3f} %[/yellow]")
 
         return {
             'area_mean': area_errors_mean,
             'area_std': area_errors_std,
             'time_mean': time_mean,
-            'time_std': time_std
+            'time_std': time_std,
+            'n_cells': n_cells
         }
+
 
     results = {}
     for res_i in mesh_res:
-        print(f"\n[bold cyan]Processing mesh resolution: {res_i}[/bold cyan]")
+        print(f"\n[bold cyan]Processing mesh subdivision nsub={res_i} ({20 * 4 ** res_i} faces)[/bold cyan]")
         results[res_i] = get_performance_mesh_statistical(res_i, n_samples=N_SAMPLES, show_mesh=False, save_3d=False)
 
     data = {
@@ -174,14 +180,15 @@ for i, res_m in enumerate(mesh_res):
     res_data = results[res_m]
     mean = np.array(res_data['area_mean'])
     std = np.array(res_data['area_std'])
-    
-    ax.plot(resolutions_px, mean, '-o', lw=1.5, color=color, label=f"Mesh res.: {res_m}", markersize=5)
+
+    ax.plot(resolutions_px, mean, '-o', lw=1.5, color=color, label=f"{res_data['n_cells']} faces", markersize=5)
     ax.fill_between(resolutions_px, mean - std, mean + std, alpha=0.25, color=color)
 
 ax.set_xlabel("Pixels Resolution")
 ax.set_ylabel("Absolute Area Error [%]")
 ax.grid(True, alpha=0.3)
-ax.legend(loc='best')
+ax.set_ylim(0, 18)
+ax.legend(loc='upper right')
 fig.tight_layout()
 fig.savefig("results/area_errors_statistical.png", dpi=300)
 
@@ -192,8 +199,8 @@ for i, res_m in enumerate(mesh_res):
     res_data = results[res_m]
     mean = np.array(res_data['time_mean']) * 1000  # Convert to ms
     std = np.array(res_data['time_std']) * 1000
-    
-    ax_time.plot(resolutions_px, mean, '-o', lw=1.5, color=color, label=f"Mesh res.: {res_m}", markersize=5)
+
+    ax_time.plot(resolutions_px, mean, '-o', lw=1.5, color=color, label=f"{res_data['n_cells']} faces", markersize=5)
     ax_time.fill_between(resolutions_px, mean - std, mean + std, alpha=0.25, color=color)
 
 ax_time.set_xlabel("Pixels Resolution")
