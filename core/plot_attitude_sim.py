@@ -88,6 +88,11 @@ def quat_angle_error(q_ref, q_test):
     dot = np.clip(dot, 0, 1)
     return np.degrees(2 * np.arccos(dot))
 
+
+def _qw_idx(n_state):
+    """Return (quat_slice, omega_slice) by state width: 13 = coupled, else 7."""
+    return (slice(6, 10), slice(10, 13)) if n_state >= 13 else (slice(0, 4), slice(4, 7))
+
 def print_error_table(folder, t_max_h=None):
     """Print final attitude error vs ground truth for each model and altitude."""
     alt_data = load_altitudes(folder)
@@ -102,8 +107,9 @@ def print_error_table(folder, t_max_h=None):
         gt = results.get('ground_truth')
         if gt is None:
             continue
-        q_gt = gt['states'][:, :4]
-        w_gt = gt['states'][:, 4:7]
+        q_sl, w_sl = _qw_idx(gt['states'].shape[1])
+        q_gt = gt['states'][:, q_sl]
+        w_gt = gt['states'][:, w_sl]
         print(f"\nALTITUDE: {a} km")
 
         if 'nplate' in results:
@@ -111,8 +117,8 @@ def print_error_table(folder, t_max_h=None):
             n = min(len(q_gt), len(st))
             if t_max_h is not None:
                 n = min(n, int(np.searchsorted(gt['t'], t_max_h * 3600.0, side='right')))
-            aerr = quat_angle_error(q_gt[:n], st[:n, :4])
-            werr = np.linalg.norm(st[:n, 4:7] - w_gt[:n], axis=1)
+            aerr = quat_angle_error(q_gt[:n], st[:n, q_sl])
+            werr = np.linalg.norm(st[:n, w_sl] - w_gt[:n], axis=1)
             print(f"  {'N-PLATE':<10} att final: {aerr[-1]:.4f} deg   |   "
                   f"|dw| final: {werr[-1]:.3e} rad/s")
 
@@ -121,8 +127,8 @@ def print_error_table(folder, t_max_h=None):
             n = min(len(q_gt), min(len(s) for s in seeds))
             if t_max_h is not None:
                 n = min(n, int(np.searchsorted(t_ann, t_max_h * 3600.0, side='right')))
-            aerr = np.array([quat_angle_error(q_gt[:n], s[:n, :4])[-1] for s in seeds])
-            werr = np.array([np.linalg.norm(s[:n, 4:7] - w_gt[:n], axis=1)[-1] for s in seeds])
+            aerr = np.array([quat_angle_error(q_gt[:n], s[:n, q_sl])[-1] for s in seeds])
+            werr = np.array([np.linalg.norm(s[:n, w_sl] - w_gt[:n], axis=1)[-1] for s in seeds])
             print(f"  {'ANN':<10} att final: {aerr.mean():.4f} +/- {aerr.std():.4f} deg   |   "
                   f"|dw| final: {werr.mean():.3e} +/- {werr.std():.3e} rad/s   (mean +/- 1sigma over seeds)")
 
@@ -147,8 +153,9 @@ def plot_error(folder, pert, log_scale=True, save_path=None, t_max_h=None):
         gt = results.get('ground_truth')
         if gt is None:
             continue
-        q_gt = gt['states'][:, :4]
-        w_gt = gt['states'][:, 4:7]
+        q_sl, w_sl = _qw_idx(gt['states'].shape[1])
+        q_gt = gt['states'][:, q_sl]
+        w_gt = gt['states'][:, w_sl]
         t_gt = gt['t']
 
         # ANN: mean +/- 1 sigma over seeds
@@ -157,8 +164,8 @@ def plot_error(folder, pert, log_scale=True, save_path=None, t_max_h=None):
             n = min(len(q_gt), min(len(s) for s in seeds))
             if t_max_h is not None:
                 n = min(n, int(np.searchsorted(t_ann, t_max_h * 3600.0, side='right')))
-            aerr = np.array([quat_angle_error(q_gt[:n], s[:n, :4]) for s in seeds])
-            werr = np.array([np.linalg.norm(s[:n, 4:7] - w_gt[:n], axis=1) for s in seeds])
+            aerr = np.array([quat_angle_error(q_gt[:n], s[:n, q_sl]) for s in seeds])
+            werr = np.array([np.linalg.norm(s[:n, w_sl] - w_gt[:n], axis=1) for s in seeds])
             am, as_ = aerr.mean(axis=0), aerr.std(axis=0)
             wm, ws = werr.mean(axis=0), werr.std(axis=0)
             th = t_ann[:n] / 3600
@@ -174,9 +181,9 @@ def plot_error(folder, pert, log_scale=True, save_path=None, t_max_h=None):
             n = min(len(q_gt), len(st))
             if t_max_h is not None:
                 n = min(n, int(np.searchsorted(t_gt, t_max_h * 3600.0, side='right')))
-            ax_att.plot(t_gt[:n] / 3600, quat_angle_error(q_gt[:n], st[:n, :4]),
+            ax_att.plot(t_gt[:n] / 3600, quat_angle_error(q_gt[:n], st[:n, q_sl]),
                         '--', color=c, linewidth=1.5)
-            ax_w.plot(t_gt[:n] / 3600, np.linalg.norm(st[:n, 4:7] - w_gt[:n], axis=1),
+            ax_w.plot(t_gt[:n] / 3600, np.linalg.norm(st[:n, w_sl] - w_gt[:n], axis=1),
                       '--', color=c, linewidth=1.5)
             plotted = True
 
