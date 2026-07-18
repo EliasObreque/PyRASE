@@ -270,7 +270,7 @@ def compute_ray_perturbation_step(res_prop, sim_data):
     # A_fem = res_prop['A_fem']
     Area_r = res_prop['area_proj']
 
-    # '2014-07-22 22:18:45'  # time(UTC)
+    # Example '2014-07-22 22:18:45'  # time(UTC)
     T_inf, rho, m_particle, r_specific = get_atmospheric_condition(time_str, alt_km)
     if T_inf_user:
         T_inf = T_inf_user

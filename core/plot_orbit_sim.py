@@ -40,8 +40,8 @@ mpl.rcParams.update({
 })
 
 PALETTE = ['#D87F7F', '#A4B86E', '#6B8CD4']
-POS_FLOOR = 1e-4   # m
-VEL_FLOOR = 1e-7   # m/s
+POS_FLOOR = 1e-6   # m
+VEL_FLOOR = 1e-8   # m/s
 NEW_DATA = "cubesat_6u_deploy_data_500_sample_50000"
 SIM_BASE = "results/simulations"
 
@@ -114,7 +114,7 @@ def print_error_table(folder):
                 n = min(len(r_gt), len(st))
                 perr = compute_position_error(r_gt[:n], st[:n, :3])
                 verr = compute_velocity_error(v_gt[:n], st[:n, 3:6])
-                print(f"  {label:<10} pos final: {perr[-1]/1000:.4f} km   |   "
+                print(f"  {label:<10} pos final: {perr[-1]:.4f} m   |   "
                       f"vel final: {verr[-1]:.6f} m/s")
 
         t_ann, seeds = get_ann_seeds(results)
@@ -122,7 +122,7 @@ def print_error_table(folder):
             n = min(len(r_gt), min(len(s) for s in seeds))
             perr = np.array([compute_position_error(r_gt[:n], s[:n, :3])[-1] for s in seeds])
             verr = np.array([compute_velocity_error(v_gt[:n], s[:n, 3:6])[-1] for s in seeds])
-            print(f"  {'ANN':<10} pos final: {perr.mean()/1000:.4f} +/- {perr.std()/1000:.4f} km   |   "
+            print(f"  {'ANN':<10} pos final: {perr.mean():.4f} +/- {perr.std():.4f} m   |   "
                   f"vel final: {verr.mean():.6f} +/- {verr.std():.6f} m/s   (mean +/- 1sigma over seeds)")
 
 def plot_error(folder, pert, log_scale=True, save_path=None):
