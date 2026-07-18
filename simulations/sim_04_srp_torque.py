@@ -150,7 +150,7 @@ def run_altitude(alt_km, duration_s, output_dt, method, rtol, atol, mesh, meta, 
 def main():
     global NEW_DATA, OPT_BASE, RESULT_DIR, SKIP_NPLATE, ONLY_NPLATE
     parser = argparse.ArgumentParser(description="Sim 04: SRP Torque Attitude Propagation")
-    parser.add_argument('--duration', type=float, default=300,
+    parser.add_argument('--duration', type=float, default=60,
                         help='Duration in minutes (default: 1440 = 24h)')
     parser.add_argument('--output-dt', type=float, default=0.5,
                         help='Output cadence in seconds (default: 0.5)')

@@ -24,8 +24,11 @@ def compute_srp_lambert_model(res_prop, r_inout, com_m, diffuse, spec, p_srp=4.5
 
     # === SRP (Lambert + specular ideal simplified) ===
     # Using projected area to the beam (constant per hit in this setup): A_proj = px_area
-    # Force per hit: F_s = P_srp * A_proj * [ diffuse * d + 2(spec*cos + (diffuse/3)) * n ]
-    F_s = p_srp * A_proj * ((1 - spec) * ray_dir + (2.0*(spec*cos_th - diffuse/3.0))[:,None] * normal_cell)
+    # Example: Force per hit: F_s = P_srp * A_proj * [ diffuse * d + 2(spec*cos + (diffuse/3)) * n ]
+    # Real equation: https://www.researchgate.net/publication/319875059_USING_SPHERICAL_HARMONICS_TO_MODEL_SOLAR_RADIATION_PRESSURE_ACCELERATIONS
+    # and https://hanspeterschaub.info/PapersPrivate/Kenneally2020.pdf
+    F_s = p_srp * A_proj * ((1 - spec) * ray_dir + (2.0 * (spec * cos_th - diffuse / 3.0))[:, None] * normal_cell)
+
     T_s = np.cross(r_m, F_s)
 
     # === Sums ===

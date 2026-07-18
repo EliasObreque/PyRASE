@@ -164,6 +164,17 @@ def plot_error(folder, pert, log_scale=True, save_path=None):
             ax_vel.plot(th, vm, '-', color=c, linewidth=1.5)
             ax_vel.fill_between(th, vm - vs, vm + vs, color=c, alpha=0.2)
             plotted = True
+            # print(np.isnan(perr).any(), np.isinf(perr).any(), perr.min())
+            #
+            # # DEBUG: locate exact zeros in the position error, per seed
+            # for si in range(perr.shape[0]):
+            #     zt = np.where(perr[si] == 0.0)[0]
+            #     zt_nonzero = zt[zt > 0]
+            #     print(f"seed {si}: n={perr.shape[1]} len_s={len(seeds[si])} "
+            #           f"zeros_total={zt.size} zeros_after_t0={zt_nonzero.size} "
+            #           f"min_nonzero={perr[si][perr[si] > 0].min() if (perr[si] > 0).any() else 'all-zero'}")
+            #     if zt_nonzero.size:
+            #         print(f"   t[h] of zeros after t0: {t_ann[zt_nonzero[:10]] / 3600}")
 
         # N-plate
         if 'nplate' in results:

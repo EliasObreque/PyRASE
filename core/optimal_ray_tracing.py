@@ -35,7 +35,7 @@ def compute_ray_tracing_fast_optimized(mesh: pv.PolyData, r_source: np.ndarray,
     r_source = np.asarray(r_source, dtype=np.float64)
     r_source = r_source / np.linalg.norm(r_source)
 
-    # === 1. Build orthogonal coordinate system (already fast) ===
+    # === 1. Build orthogonal coordinate system ===
     if abs(r_source[2]) < 0.9:
         arbitrary = np.array([0.0, 0.0, 1.0])
     else:

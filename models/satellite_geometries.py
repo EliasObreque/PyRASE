@@ -274,7 +274,7 @@ def _build_aqua_b():
         "I_body": I_body,         # kg*m^2, box approximation about bounding-box centre
         "com_mm": com_m * 1e3,
         "com_m": com_m,
-        "description": "Aqua (B) from STL (metres), rotated 180 deg about Y",
+        "description": "Aqua (B) from STL (mm). Source: NASA 3d Model.",
     }
     return mesh, meta
 
@@ -351,7 +351,7 @@ def _print_satellite_properties(name, mesh, meta):
 
 def _visualize_satellite(name, mesh, meta, show_nplate=True):
     """Open a PyVista window for one registered geometry."""
-    center = np.array(mesh.center, dtype=float)
+    origin = np.zeros(3, dtype=float)
     axis_len = max(mesh.bounds_size) * 0.35
 
     pl = pv.Plotter(window_size=[1200, 800])
@@ -387,18 +387,18 @@ def _visualize_satellite(name, mesh, meta, show_nplate=True):
             color="orange",
         )
 
-    # Body-fixed axis triad at the mesh centre (X=red, Y=green, Z=blue).
+    # Body-fixed axis triad at the geometry origin (X=red, Y=green, Z=blue).
     axis_dirs = np.eye(3)
     axis_colors = ["red", "green", "blue"]
     axis_labels = ["+X", "+Y", "+Z"]
     for direction, color, label in zip(axis_dirs, axis_colors, axis_labels):
         pl.add_arrows(
-            center.reshape(1, 3),
+            origin.reshape(1, 3),
             direction.reshape(1, 3),
             mag=axis_len,
             color=color,
         )
-        tip = center + direction * axis_len * 1.08
+        tip = origin + direction * axis_len * 1.08
         pl.add_point_labels(
             tip.reshape(1, 3),
             [label],
