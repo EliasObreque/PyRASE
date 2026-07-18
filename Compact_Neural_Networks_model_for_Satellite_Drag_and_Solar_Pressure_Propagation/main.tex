@@ -1,0 +1,1059 @@
+% !TeX spellcheck = en-us
+% !TeX program = pdflatex
+
+\documentclass[lineno]{aero}
+%% option
+% lineno % show line numbers
+
+\usepackage{url}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{filehook}
+\usepackage{comment}
+\usepackage{bm} % bm = bold math
+\usepackage{rotating}
+\usepackage{longtable}
+\usepackage{soul}
+\usepackage{xcolor}
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[#1]}}}
+
+\ADsetup{
+% -- title
+title    = {Compact Neural Networks model for Satellite Drag and Solar Pressure Propagation},
+% -- author
+author   = {Elías Obreque$^{1}$\cor{}, Alice Hudson$^{2}$, Robert T. Wicks$^{1}$ , Nassima Khorchef$^{1}$, 
+            Eamon Scullion$^{1}$, Amna Riaz$^{1}$, Richard Binns$^{1}$, and Jethro Vernon$^{1}$ 
+            },
+address  = {
+  1. School of Engineering Physics and Mathematics, Northumbria University, Newcastle upon Tyne, UK \sep
+  2. Department of Mathematics, University of York, York, UK
+},
+% -- email
+email    = {elias.sepulveda@northumbria.ac.uk},
+% -- abstract
+abstract = {
+  Accurate and computationally lightweight models of environmental perturbations are critical for satellite guidance, navigation, and control (GNC). This work presents compact artificial neural networks (ANNs) capable of predicting aerodynamic drag and solar radiation pressure (SRP) forces and torques, trained on high-fidelity ground truth (GT) data. The GT generation uses a ray-casting method that projects rays from a pixel plane onto a triangulated spacecraft mesh, explicitly accounting for self-occlusion. A free-molecular formulation was adopted for drag, while SRP uses a decomposition of absorption, specular, and diffuse components. The training pipeline is validated against analytical solutions for canonical shapes: sphere tests show drag force errors between 0.34\% and 2.8\% with SRP errors below 0.2\%, while rectangular prism tests demonstrate a maximum drag error of 3\%. Following validation, datasets were generated for two spacecraft: a self-occluding 6U CubeSat with deployed panels and the Aqua satellite. A specialist network is trained for each force and torque channel, and its architecture is selected by a Pareto knee-point search that yields a compact model (four hidden layers of eight neurons, 275 parameters) for each channel. The ANN decouples geometric coefficients from ambient density and velocity, so a single trained model generalizes across orbital regimes without retraining. In orbital simulations, the ANN reduced position propagation error over 24 hours by up to two orders of magnitude relative to the Cannonball model and by more than one order of magnitude relative to a geometry-aware N-plate panel model, the gain arising from self-shadowing that the panel method cannot represent. To demonstrate practical feasibility, a network was deployed on an ESP32 microcontroller, achieving an inference time of 0.6 ms---a full RK4 propagation step takes about 22 ms, dominated by the atmospheric density evaluation---with a per-network memory footprint of approximately 5 KB (about 20 KB for the full four-network model).
+  },
+keywords = {
+  Aerial computing \sep Aerospace control \sep Edge computing \sep Satellites \sep Space technology
+  },
+}
+
+\begin{document}
+
+\maketitle  % make title page
+
+% -- Nomenclature
+\newpage
+\input{Nomenclature}
+
+\input{introduction}
+
+\section{Background and Baselines}
+In this work, we model two environment-driven effects that dominate in low- and medium-Earth orbits: free-molecular drag and solar radiation pressure (SRP). Throughout, $\hat{\mathbf{r}}_s=[r_{s, x}, r_{s, y}, r_{s, z}]^T$ is the negative unit Sun direction (from the Sun to the satellite), $\hat{\mathbf{r}}_v=[r_{v, x}, r_{v, y}, r_{v, z}]^T$ the negative unit satellite velocity, ${\mathbf{v}}$ the satellite velocity, $m$ the spacecraft mass, and $A$ an effective area when applicable. All vectors used in this work are in the \textbf{body frame} unless otherwise stated. The solar radiation pressure at 1 AU is computed from the solar constant 
+\cite{curtisOrbitalMechanicsEngineering2020}:
+\begin{equation}
+P_{\mathrm{SRP}} = \frac{S}{c} = \frac{1367 \text{ W/m}^2}{299,792,458 \text{ m/s}} = 4.56 \times 10^{-6} \text{ N/m}^2
+\end{equation}
+where $S$ is the solar irradiance at 1 AU and $c$ is the speed of light. An eclipse factor $\nu\in[0,1]$ is usually used to modulate SRP when the spacecraft is in shadow.
+
+The drag uses the dynamic pressure defined as 
+\begin{equation}
+  q \triangleq \tfrac{1}{2}\,\rho\, v^2,\qquad v=\|\mathbf{v}\|.
+  \label{eq:dyn-pressure}
+\end{equation}
+where $\rho$ is the atmospheric density.
+
+\subsection{Cannonball models}
+The cannonball (CB) approximation treats the spacecraft as a sphere with projected area $A$ and mass $m$, yielding an attitude–independent acceleration aligned with the source direction. It is a first-order approximation model routinely used for preliminary mission analysis, discovering perturbation boundary conditions, and regression checks of orbit condition \cite{zardainHighFidelityModelingVisualizing2020}.
+
+\textit{Drag:}
+\begin{equation}
+  \mathbf{a}_{\mathrm{cb,drag}}
+  = q\,\frac{A}{m}\,C_D\,\hat{\mathbf{r}}_v.
+  \label{eq:cb-drag}
+\end{equation}
+
+\textit{SRP:}
+\begin{equation}
+  \mathbf{a}_{\mathrm{cb,SRP}}
+  = \nu\,P_{\mathrm{SRP}}\,\frac{A}{m}\,C_R\,\hat{\mathbf{r}}_s,\qquad C_R\in[1,2].
+  \label{eq:cb-srp}
+\end{equation}
+
+$C_D$ is the drag coefficient, and $C_R$ is the reflectivity coefficient. Torques are zero in both cases because the force is applied through the center of mass.
+
+\subsection{$N$-plate macro-models}
+In this model, the geometry is represented with $N$ planar facets of area $A_i$ and unit normal $\hat{\mathbf{n}}_i$  (always pointing out from the reflective face). Faces that do not see the source (light or flow) do not contribute to the total force and torque. 
+
+\begin{itemize}
+    \item \textbf{SRP per facet.}
+
+    Let $(\rho_{a,i},\rho_{s,i},\rho_{d,i})$ be the optical triplet defined as absorption, specular, and diffuse, respectively. Including the following equality
+\begin{equation}
+\rho_{a,i}{+}\rho_{s,i}{+}\rho_{d,i} = 1; \
+C_R = 1 + \rho_{s,i} + \frac{2}{3}\rho_{d,i} 
+\end{equation}
+
+Then
+\begin{align}
+  \mathbf{F}^{i}_{\mathrm{SRP}} &=
+  P_{\mathrm{SRP}}\,A_i  \cos{\theta_i}\Big[
+    (1{-}\rho_{s,i})\hat{\mathbf{r}}_s + 2\left(\rho_{s,i} \cos{\theta_i}+ \frac{1}{3}\rho_{d,i}\right)\hat{\mathbf{n}}_i 
+  \Big] H(\theta_i),
+  \label{eq:nplate-srp}
+\end{align}
+where $\cos{\theta}_i = \langle\hat{\mathbf{n}}_i,\ \hat{\mathbf{r}}_s\rangle$ and $H(\theta_i)$ is the illumination condition for the $i$-th plate:
+
+\begin{equation}
+    H(\theta_i) = \begin{cases}
+1 & \text{if } \cos\theta_i < 0, \\
+0 & \text{if } \cos\theta_i \geq 0.
+\end{cases}
+\end{equation}
+
+Then, the acceleration is calculated as 
+\begin{equation}
+\mathbf{a}_{\mathrm{np,SRP}}=m^{-1}\sum_i^N\mathbf{F}^{i}_{\mathrm{SRP}},
+\end{equation}
+and the torque follows from discrete moments 
+\begin{equation}
+    \boldsymbol{\tau}_{SRP}= \sum_i^N (\mathbf{r}_i-\mathbf{r}_0)\times \mathbf{F}_{SRP}^{i}.
+\end{equation}
+where $\mathbf{r}_i$ is the relative position of each face with respect to the center of mass $\mathbf{r}_0$.
+
+\item \textbf{Drag per facet}: Free–Molecular-Flow (FMF)
+Following the formulation by Kato et al.\cite{katoGenericComputationMethod2016, reganDynamicsAtmosphericReEntry2000}, the force per unit area \({\mathbf{F}}{_{\text{drag}}^{i}} \) on a flat surface element due to FMF can be expressed as 
+\begin{equation}
+{\mathbf{F}}{_{\text{drag}}^{i}} = q\, A_i \left( -C_{n,i} \, {\hat{\mathbf{n}}}{_i} + C_{t,i} \, {\mathbf{t}}{_i} \right)   
+\label{drag_fact_eq}
+\end{equation}
+where \( \hat{\mathbf{n}} \) and \( \hat{\mathbf{t}} \) are the surface unit normal and tangential vectors, \( C_{n, i} = C_{n1,i} + C_{n2,i} \) and \( C_{t,i} \) are aerodynamic coefficients given by:
+
+\begin{equation}
+C_{n1,i} = \frac{2 - \sigma_{N,i}}{\sqrt{\pi}} \cdot \frac{\Pi(S_{n,i})}{S^2}    
+\end{equation}
+
+\begin{equation}
+C_{n2,i} = \frac{\sigma_{N,i}}{2} \cdot \frac{\chi(S_{n,i})}{S^2} \cdot \sqrt{\frac{T_w}{T}} 
+\end{equation}
+
+\begin{equation}
+    C_{t, i} = \frac{\sigma_{T,i}}{\sqrt{\pi}} \cdot \frac{S_{t,i} \chi(S_{n,i})}{S^2}.    
+\end{equation}
+The auxiliary variables are defined as
+\begin{equation}
+S = \frac{v}{v_m}, \quad S_{n,i} = S \cos\theta_i, \quad S_{t,i} = S \sin\theta_i,    
+\end{equation}
+\begin{align}
+\Pi(S_{n,i}) &= S_{n,i} \exp(-S_{n,i}^2) \nonumber \\
+&+ \sqrt{\pi}(S_{n,i}^2 + 0.5)(1 + \operatorname{erf}(S_{n,i})),
+\end{align}
+\begin{equation}    
+\chi(S_{n,i}) = \exp(-S_{n,i}^2) + \sqrt{\pi}(1 + \operatorname{erf}(S_{n,i})),    
+\end{equation}
+where \( v_m = \sqrt{2kT/M_M} \) is the most probable molecular speed, \( T \) is the ambient temperature, \( T_w \) is the wall temperature of the surface, $M_M$ is the molecular mass of the atmosphere, and \( \sigma_d \) is the diffuse reflection coefficient. This formulation captures not only the conventional drag force but also the surface-normal and tangential contributions due to the temperature-dependent diffuse re-emission of particles. 
+
+Then, for all the satellite faces, the total acceleration is defined as 
+\begin{equation}
+ \mathbf{a}_{\mathrm{np,drag}}=m^{-1}\sum_i^N \mathbf{F}^{i}_{\text{drag}},   
+\end{equation}
+and the torque follows from discrete moments 
+\begin{equation}
+    \boldsymbol{\tau}_{drag}= \sum_i^N (\mathbf{r}_i-\mathbf{r}_0)\times \mathbf{F}_{\text{drag}}^{i}.
+\end{equation}
+
+\end{itemize}
+
+\subsection{Finite-element (ray-casting)}
+\label{sec:finite_element}
+This section describes a finite element model (FEM) for calculating SRP and drag on satellites by accounting for auto-occultation effects. The method uses ray-casting (without bounce) techniques where the satellite structure is modeled using triangular finite elements and a pixel array image perpendicular to the source vector $\hat{\mathbf{r}}_s$ or $\hat{\mathbf{r}}_v$. Rays are projected from each pixel point toward the satellite to determine which surface triangles are in line with the source vector. The set of points in the satellite that have been hit by a ray from the pixel array is defined as $\{p_{i,j}\}\ i,j \in \Lambda$, where $\Lambda$ represents the set of all ray-surface intersection points.
+
+Similar to the previous section, the calculation of the SRP force is (Note the negative sign on the diffuse force which comes from the convention of normal vectors pointing outwards with respect to the incident vector) 
+
+\begin{align}
+    \mathbf{F}_{srp} = P_{SRP}\sum_{i,j \in \Lambda} A_{pix} \left[ \left(1 - \rho_s^{i,j}\right)\hat{\mathbf{r}}_s \right. \left. + 2 \left(\rho_s^{i,j} \cos \theta_{i,j} - \frac{\rho_d^{i,j}}{3}\right) \hat{\mathbf{n}}^{i,j} \right],
+    \label{eq:srp_fem_eq_}
+\end{align}
+
+and the drag force is defined as 
+
+\begin{align}
+    \mathbf{F}_{drag} = q \sum_{i,j \in \Lambda} \frac{A_{pix}}{\cos{\theta}_{i, j}} \left( -C_{n}^{i,j} \, {\hat{\mathbf{n}}}^{i,j} + C_{t}^{i,j} \, {\hat{\mathbf{t}}}^{i,j} \right).   
+    \label{eq:drag_fem_eq_}
+\end{align}
+
+Here $A_{pix}$ is the size of the pixels on the array, $\cos{\theta}_{i,j}=\langle\hat{\mathbf{n}}^{i,j},\ \hat{\mathbf{r}}_s\rangle$ where $\hat{\mathbf{n}}^{i,j}$ is the normal direction of the surface polygon that has been hit. It is clear that the solution of this method diverges when $\cos{\theta}_{i, j}$ tends to zero; therefore, a two-stage filtering approach is applied. First, ray-surface intersections with $\cos\theta_{i,j} \geq -10^{-12}$ are discarded, retaining only hits where the surface normal opposes the source direction (i.e., front-facing surfaces). For the remaining hits the factor is applied directly, with no upper bound imposed: the discrete pixel sampling is self-limiting, since a near-grazing facet subtends proportionally fewer pixels, so the per-ray sum $A_{\rm pix}\sum 1/|\cos\theta_{i,j}|$ converges to the true surface area rather than diverging. Any fixed incidence-angle cutoff would instead introduce an arbitrary parameter that systematically underestimates the area of grazing facets. 
+
+\section{Ground-Truth Generation}
+\subsection{Python Ray-Casting Pipeline}
+Our ground-truth generation pipeline is implemented in Python using \textbf{PyVista} and \textbf{vtk} for mesh handling and vectorised ray-triangle intersection testing. We developed two tools for this work: \textbf{PyRASE} (Python Ray-casting Aerodynamic and Solar Radiation Pressure Estimator) and \textbf{CannRAS} (Compact Artificial Neural Network for Ray-casting Aerodynamic and Solar Radiation Pressure Surrogate). PyRASE is an open-source tool for rapid computation of drag and SRP forces and torques for arbitrary satellite geometries using panel-based methods in free-molecular flow regimes. The core algorithm follows a pixel-plane approach where rays are cast orthogonally from a 2D grid toward the spacecraft geometry to determine illuminated surface elements and compute the resulting forces and torques. CannRAS takes the ground-truth data generated by PyRASE to train a compact ANN surrogate model, replacing the computationally expensive ray-casting calculations while preserving geometric fidelity. An overview of both tools and their interaction is shown in Fig. \ref{fig:paper_diag}. As illustrated in Fig. \ref{fig:paper_diag}, the modular design allows the ground-truth source to be replaced without modifying the surrogate training pipeline; if a different tool is used to generate the GT data, only the ANN training data needs to be updated. The lower section of the diagram shows the evaluation framework, where the three models are compared through orbit propagation simulations.
+
+The source code for PyRASE and CannRAS is publicly available at \url{https://github.com/EliasObreque/PyRASE}.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.85\linewidth]{img/paper_diagram.png}
+  \caption{Overview of the methodology presented in this work. PyRASE is the Python-based pipeline that generates ground truth (GT) drag and SRP forces and torques through ray-casting on the spacecraft CAD mesh. CannRAS takes the GT data to train a compact ANN and produces a lightweight surrogate model. The three models presented, ray-casting (GT), neural network (ANN), and spherical approximation, are compared through orbit propagation using an RK45 integrator.}
+  \label{fig:paper_diag}
+\end{figure}
+
+\subsubsection{Geometric Setup and Ray Generation}
+
+The pipeline begins by loading a triangulated mesh representation of the spacecraft geometry using  \texttt{PolyData} format. The mesh bounds define a bounding box with dimensions $(x_{min}, x_{max}, y_{min},$ $y_{max}, z_{min}, z_{max})$. A pixel plane is constructed perpendicular to the source direction vector ($\hat{\mathbf{r}}_s$ for SRP or $\hat{\mathbf{r}}_v$ for drag) at distance $z_0 = z_{max} + 0.6 \times (z_{max} - z_{min})$ from the mesh.
+
+The pixel grid is generated with uniform spacing over ranges:
+\begin{align}
+x \in [x_{min} - 0.1w_x, x_{max} + 0.1w_x] \nonumber \\
+y \in [y_{min} - 0.1w_y, y_{max} + 0.1w_y]
+\end{align}
+where $w_x = |x_{max} - x_{min}|$ and $w_y = |y_{max} - y_{min}|$ are the mesh extents. This 10\% padding ensures complete coverage of the projected silhouette. For resolution parameters $(res_x, res_y)$, the pixel dimensions are:
+\begin{align}
+\text{px}_w = \frac{x_{max} - x_{min}}{res_x - 1}, \nonumber\\ 
+\text{px}_h = \frac{y_{max} - y_{min}}{res_y - 1}
+\end{align}
+
+Each pixel center becomes a ray origin, with rays cast in the $-\hat{\mathbf{z}}$ direction toward the mesh. For simplicity in training the ANN, the source vector will be kept fixed and the mesh model will be rotated in all directions. Therefore, by relative orientation, the perturbations are analogous.
+
+\subsubsection{Vectorized Ray-Triangle Intersection}
+The implementation uses PyVista's \texttt{multi\_ray\_trace} method for batch processing of all rays simultaneously. This function employs optimized ray-triangle intersection algorithms (such as M\"{o}ller--Trumbore) and spatial acceleration structures to achieve computational efficiency. The ray-tracing operation returns:
+
+\begin{itemize}
+    \item \textbf{Hit points} $\mathbf{p}_{i,j}$: 3D coordinates where rays intersect the mesh surface
+    \item \textbf{Ray indices} $i,j$: Mapping from hits back to pixel coordinates  
+    \item \textbf{Cell indices} $c_{i,j}$: Triangle face IDs for each intersection
+    \item \textbf{Surface normals} $\hat{\mathbf{n}}^{i,j}$: Face normal vectors at intersection points
+\end{itemize}
+
+An example of the full process, including a satellite with auto-occultation, is shown in Fig. \ref{fig:example_FEM}.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.99\linewidth]{img/aqua_example.png}
+  \caption{Example of FEM: Aqua B satellite view with auto-occultation effects using Ray-casting.}
+  \label{fig:example_FEM}
+\end{figure}
+
+
+\subsubsection{Numerical Artifact Mitigation in Discrete Ray Sampling}
+The discrete pixel-plane sampling introduces numerical artifacts that manifest as residual torques, particularly at geometric edges and corners where ray-triangle intersection tests exhibit numerical sensitivity. These artifacts arise from incomplete coverage of the projected silhouette due to rays that fail intersection tests at tolerance boundaries between adjacent triangular facets.
+
+Figure \ref{fig:torque_before_filling} illustrates the torque distribution on the pixel plane prior to artifact mitigation. Isolated missing pixels (gaps) appear as white regions surrounded by valid hit points, creating asymmetries in the force-moment integration that produce non-physical torques of order $10^{-10}$ [Nm] for geometrically symmetric configurations where the analytical solution yields zero torque.
+
+\textbf{Gap Detection and Interpolation Algorithm}: To mitigate these artifacts while preserving geometric fidelity, we implemented a spatial interpolation scheme for isolated missing pixels. The algorithm proceeds as follows:
+
+\begin{enumerate}
+    \item \textbf{Spatial Mapping}: Project each ray hit point back onto the pixel plane coordinate system using the orthonormal basis $\{\mathbf{u}_{px}, \mathbf{v}_{px}, \hat{\mathbf{r}}_{source}\}$ to determine its discrete pixel location $(i,j)$.
+    
+    \item \textbf{Gap Classification}: Identify connected components of missing pixels using 8-connectivity labeling. Classify gaps by size (number of contiguous missing pixels).
+    
+    \item \textbf{Isolation Criterion}: For each gap of size $\leq 10$ pixels, compute the fraction of surrounding 8-connected neighbors that contain valid hits. Gaps with $\geq 40\%$ neighbor coverage are classified as isolated artifacts.
+    
+    \item \textbf{Geometric Interpolation}: For each isolated gap pixel, compute interpolated values as the mean of valid neighboring pixels:
+    \begin{align}
+        \mathbf{p}_{gap} &= \frac{1}{N_{neighbors}} \sum_{k \in \mathcal{N}} \mathbf{p}_k \\
+        \hat{\mathbf{n}}_{gap} &= \frac{1}{||\sum_{k \in \mathcal{N}} \hat{\mathbf{n}}_k||} \sum_{k \in \mathcal{N}} \hat{\mathbf{n}}_k \\
+        \cos\theta_{gap} &= \frac{1}{N_{neighbors}} \sum_{k \in \mathcal{N}} \cos\theta_k
+    \end{align}
+    where $\mathcal{N}$ denotes the set of valid neighboring pixels and $N_{neighbors} = |\mathcal{N}|$.
+\end{enumerate}
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.99\linewidth]{img/torque_before_gap_filling.png}
+  \caption{Torque distribution on the pixel plane before gap filling, showing isolated missing pixels (white) that cause asymmetric sampling artifacts.}
+  \label{fig:torque_before_filling}
+\end{figure}
+
+The extent of this interpolation is strongly geometry-dependent. For smooth convex bodies such as the sphere, ray--vertex intersections are rare and essentially no gaps require filling. For geometrically complex spacecraft with fine features and self-occlusion, such as Aqua~B, isolated 1--2 pixel gaps are more frequent: across randomized incidence directions the filled fraction averaged approximately $1\%$ of sampled pixels and remained below $2.7\%$ in all cases.
+
+%Figure~\ref{fig:torque_after_filling} shows the torque distribution after applying the gap-filling algorithm. 
+The interpolation eliminates asymmetric sampling artifacts while maintaining the underlying geometric force distribution. For the cube validation case, this reduces the residual torque magnitude from $O(10^{-10})$ N·m to $O(10^{-21})$ [Nm], approaching machine precision limits and confirming that the residual torque is purely numerical rather than physical.
+
+%\Figure[h!](topskip=0pt, botskip=0pt, midskip=0pt)[width=0.99\linewidth]{img/torque_after_gap_filling.png}
+%{Torque distribution after gap filling by spatial interpolation. Isolated artifacts are eliminated while preserving geometric shadow boundaries.\label{fig:torque_after_filling}}
+
+The method successfully recovers geometric symmetry without compromising the self-occlusion modeling capability, as large contiguous shadow regions remain correctly identified and excluded from force calculations.
+
+\begin{comment}
+   \subsubsection{Edge Artifact Filtering}
+The discrete pixel sampling combined with finite numerical precision in ray-triangle intersection tests introduces artifacts at geometric edges and vertices of the triangulated mesh. When a ray intersects in the edge between two adjacent triangular facets, the intersection algorithm may assign the hit to either face non-deterministically, resulting in inconsistent surface normal assignments. These inconsistencies manifest as residual asymmetries in the integrated force distribution, producing non-physical torques of order $10^{-10}$ [Nm] for geometrically symmetric configurations.
+
+To mitigate these artifacts, hits located at geometric edges or corners were identified by testing proximity to multiple mesh boundary faces simultaneously. Points lying within an adaptive tolerance (0.5\% of mesh extent) of two or more face boundaries were classified as edge artifacts and excluded from force integration. This selective filtering removes approximately 0.2--0.5\% of total hits corresponding to geometric features.
+
+This filtering reduced residual torque magnitudes from $O(10^{-10})$ to $O(10^{-20})$ [Nm] for symmetric test cases, approaching machine precision limits and confirming correct implementation of the ray-tracing force model.
+\end{comment}
+
+\subsubsection{Force and Torque Computation}
+
+For each ray-surface intersection, the algorithm computes the local incidence angle $\cos{\theta}_{i,j}$ and assigns an effective surface area equal to the pixel area $A_{pix} = \text{px}_w \times \text{px}_h$.
+
+\textbf{Solar Radiation Pressure}: The ray-tracing implementation directly applies the finite-element SRP formulation from Eq. \eqref{eq:srp_fem_eq_}, where each ray-surface intersection represents a discrete surface element with area $A_{pix}$ and optical properties $(\rho_s^{i,j}, \rho_d^{i,j})$ determined by the intersected triangle face.
+
+\textbf{Free-Molecular Drag}: Similarly, the drag computation follows the finite-element approach described in the previous section, with normal and tangential coefficients $C_n$ and $C_t$ computed from the speed ratio $S = v/v_m$ and local surface geometry as detailed in Eq. \eqref{eq:drag_fem_eq_}.
+
+The local tangent vector $\hat{\mathbf{t}}^{i,j}$ is constructed orthogonal to both the surface normal $\hat{\mathbf{n}}^{i,j}$ and the source direction to form a consistent surface coordinate system for each intersection point. Total forces and torques are obtained by summing contributions from all ray-surface intersections.
+
+\subsubsection{Implementation Optimizations}
+The \texttt{compute\_ray\_casting\_fast} function implements several performance optimizations:
+
+\begin{enumerate}
+    \item \textbf{Batch processing}: All rays are traced simultaneously using vectorized operations
+    \item \textbf{Memory management}: Pre-allocated arrays minimize dynamic memory allocation
+    \item \textbf{Early termination}: \texttt{first\_point=True} returns only the first intersection per ray
+    \item \textbf{Back-face culling}: Optional filtering of rays hitting back-facing triangles
+\end{enumerate}
+
+The pipeline achieves computational times on the order of milliseconds for typical mesh distributions and with pixel resolutions up to\textbf{ 500 × 500 pixels}. The PC used has an Intel Xeon W-2435 processor, 3.096 GHz, 8 Core(s), 16 Logical Processor(s), with an NVIDIA RTX A4000 GPU. 
+
+\subsection{Validation on Canonical Shapes}
+To validate the ray-tracing implementation and force computation accuracy, we conducted systematic tests using canonical sphere and square geometries where analytical solutions are available for comparison.
+
+\subsubsection{Sphere Test Case Setup}
+
+Two sphere configurations are used, each matched to its comparison reference: a sphere of radius $R = 1.0$ m for the drag validation, and a sphere of radius $R_m = 0.2994$ [m] ($A = 0.2817$ $[m^2]$, following the example in \cite{kenneallyHighGeometricFidelity2016}) for the SRP area comparison. Because the drag coefficient is dimensionless and the area error is reported as a percentage, the radius does not affect either result. Spheres are generated with PyVista's \texttt{Icosphere} primitive, whose near-equilateral triangular faces provide isotropic tessellation and avoid the anisotropic polar/equatorial facets of a UV-sphere; mesh resolution is controlled by the subdivision level $n_{\text{sub}}$, giving $20\cdot4^{n_{\text{sub}}}$ faces. The mesh is oriented at arbitrary angles (typically 45$^{\circ}$ rotations) to avoid \textbf{alignment artifacts with the pixel grid}. Ray tracing was performed with the source vector aligned with the $-\mathbf{z}$ axis.
+
+\subsubsection{Convergence Analysis}
+To demonstrate the performance and the trade-off between mesh quality and pixel resolution choices, the geometry of a sphere is simulated. The image resolution is determined by the number of pixels per side. Figure \ref{mesh_and_pix_res} illustrates the convergence behavior as a function of both mesh resolution (number of triangular faces) and pixel resolution (ray density). 
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.65\textwidth]{img/results/mesh_resolution.png}
+  \caption{Different Mesh and Plan Image quality settings. Mesh resolution defines the number of steps in spherical coordinates. Image resolution defines the number of pixels per side.}
+  \label{mesh_and_pix_res}
+\end{figure}
+
+To select the best configuration, the surface area error (not the projected area) is compared, since this involves the obtained normal vectors $\cos{\theta_{i,j}}$. The relative absolute errors are shown in Fig. \ref{abs_error}, and it is calculated as
+
+\begin{equation}
+\epsilon_{area} = \frac{|A_{estimated} - A_{analytical}|}{A_{analytical}} \times 100\%
+\end{equation}
+
+where $A_{analytical} = (4\pi R_m^2)/2$ for the surface area of a sphere, and $A_{estimated}$ is defined as 
+
+\begin{equation}
+A_{estimated} = A_{pix}\sum_{i,j \in \Lambda} 1/\cos\theta_{ij},    
+\end{equation}
+
+accounts for the surface area represented by each pixel intersection. %Then, the computation time is shown in Fig. \ref{comp_time}.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.6\linewidth]{img/results/area_errors_statistical.png}
+  \caption{Absolute error [\%] of the half-sphere mantle area as a function of pixel resolution, for icosphere meshes of increasing face count. Shaded bands denote $\pm1\sigma$ over randomized incidence directions.}
+  \label{abs_error}
+\end{figure}
+
+The convergence study reveals two error regimes set by distinct discretization limits. At coarse tessellation the silhouette area error saturates at a mesh-imposed floor that pixel refinement cannot reduce: 80-face and 320-face spheres plateau near 7.2\% and 2.0\% respectively, essentially independent of ray density. Refining the mesh to 1280 faces removes this floor, and the 1280- and 5120-face results become statistically indistinguishable, converging to 0.3--0.6\% at $750\times750$ pixels and above. Below roughly $200\times200$ pixels the estimate is unreliable irrespective of mesh density, as the pixel footprint becomes comparable to individual facet projections and produces large sample variance. Because the sphere presents continuous curvature in every direction, it constitutes a worst case for silhouette sampling: simpler convex bodies such as the rectangular prism, whose planar faces project onto near-exact polygonal silhouettes, are adequately resolved at $500\times500$ pixels, whereas geometrically complex spacecraft with fine or self-occluding features (such as Aqua~B) warrant the higher $750\times750$ resolution used for their datasets. In the converged regime the residual error is limited by pixel resolution rather than tessellation, consistent with the sub-0.1\% agreement against the Hart analytical solution obtained at higher fidelity ($n_{\text{sub}}=8$, $500\times500$).
+ 
+
+
+\setcounter{table}{0}
+\subsubsection{Force Validation Results}
+\label{sec:validation}
+\paragraph{SRP model}
+Since the area calculation of the sphere was validated, it would be expected to use the same area for the force and torque calculations. However, there are no well-documented data on diffusion, specularity, and absorption considering their analytical relationship with $C_R$. Kenneally et al. showed a comparison of radiation parameters in a cube geometry \cite{kenneallyHighGeometricFidelity2016, kenneallyFastSpacecraftSolar2020}. Therefore, the Kenneally cube example will be used to validate the implementation of the SRP model in this work. The corresponding setup is summarized in Table \ref{tab:srp_setup}, and the results are grouped in Table \ref{tab:srp_validation} using 500x500 pixels resolution and a vector source $\hat{\mathbf{r}}_s=( -0.7071,  -0.7071, 0)$.
+
+\begin{table}[h!]
+    \centering
+    \caption{Setup for the SRP validation case (Kenneally cube). SRP is independent of atmospheric conditions.}
+    \begin{tabular}{|l|c|}
+    \hline
+         \textbf{Parameter} & \textbf{Value} \\ \hline
+         Geometry & Cube, $2\times2\times2$ m \\ \hline
+         Solar radiation pressure $P_{\text{SRP}}$ [N/m$^2$] & $4.56\times10^{-6}$ \\ \hline
+         Reflection coefficients $(\rho_a,\rho_d,\rho_s)$ & see Table \ref{tab:srp_validation} \\ \hline
+         Source directions $\hat{\mathbf{r}}_s$ & see Table \ref{tab:srp_validation} \\ \hline
+         Pixel resolution & $500\times500$ \\ \hline
+    \end{tabular}
+    \label{tab:srp_setup}
+\end{table}
+
+%, and the Fig. \ref{fig_srp_val} shown the visualization for the vector source $\hat{\mathbf{r}}_s=( -0.7071,  -0.7071, 0)$. 
+
+\begin{table*}[t!]
+    \centering
+    \caption{Comparison between Kenneally results \cite{kenneallyFastSpacecraftSolar2020} using a square model and SRP perturbation computed by the Python model. All the force in [N]$\times 10^{-5}$.}
+    \begin{tabular}{|c|c|c|c|c|c|c|}
+    \hline
+         $\hat{\mathbf{r}}_s$ & \begin{tabular}[c]{@{}c@{}}\textbf{Method}\\($\rho_a$, $\rho_d$, $\rho_s$)\end{tabular} & \textbf{Validation} \cite{kenneallyFastSpacecraftSolar2020} & \textbf{PyRASE} & \textbf{Analitical CB} & \textbf{Relative Error FEM} & \textbf{Relative Error CB} \\ \hline
+                  \begin{tabular}[l]{@{}l@{}}x: -1.0\\ y: 0\\ z: 0\end{tabular} & (0.2, 0.8, 0.0) &
+                  \begin{tabular}[c]{@{}l@{}}x: -2.783188\\ y: 0\\ z: 0\end{tabular} & \begin{tabular}[c]{@{}l@{}}x: -2.777460\\ y: 0\\ z: 0\end{tabular} & \begin{tabular}[c]{@{}l@{}}x: -2.796800\\ y: 0\\ z: 0\end{tabular} & 0.206\% & 0.489\% ($C_R$ = 1.53)\\ \hline
+                  
+                  \begin{tabular}[l]{@{}l@{}}x: -1.0\\ y: 0\\ z: 0\end{tabular} & (0.2, 0.0, 0.8) &
+                  \begin{tabular}[c]{@{}l@{}}x: -3.267220\\ y: 0\\ z: 0\end{tabular} & \begin{tabular}[c]{@{}l@{}}x: -3.260497\\ y: 0\\ z: 0\end{tabular} & \begin{tabular}[c]{@{}l@{}}x: -3.283200\\ y: 0\\ z: 0\end{tabular} & 0.206\%& 0.489\% ($C_R$ = 1.80)\\ \hline
+                  
+                  \begin{tabular}[l]{@{}l@{}}x: -0.7071\\ y: -0.7071\\ z: 0\end{tabular} & (0.2, 0.4, 0.4) &
+                  \begin{tabular}[c]{@{}l@{}}x: -2.157385\\ y: -2.157385\\ z: 0\end{tabular} & \begin{tabular}[c]{@{}l@{}}x: -2.158139\\ y: -2.158139\\ z: 0\end{tabular} & \begin{tabular}[c]{@{}l@{}}x: -2.149604\\ y: -2.149604\\ z: 0\end{tabular} & 0.333\%& 0.361\% ($C_R$ = 1.67)\\ \hline
+    \end{tabular}
+    \label{tab:srp_validation}
+\end{table*}
+
+
+%\Figure[h!](topskip=0pt, botskip=0pt, midskip=0pt)[width=0.8\linewidth]{img/square_srp_validation.png}
+%{Cube-shaped spacecraft model for validation testing. The pixel array is shown in green, and the blue lines are the pixel centers that intersect with the mesh. The image shows the visualization of the vector $\hat{\mathbf{r}}_s=( -0.7071,  -0.7071, 0)$.\label{fig_srp_val}}
+
+\paragraph{Drag model}
+Using results from previous work, we can calculate the analytical drag coefficient for both spheres, plates, and rectangular prism \cite{sentmanFreeMoleculeFlow1961, mostazaprietoSpacecraftDragModelling2014, chambreFlowRarefiedGases2017}. The sphere is useful for validating complex vector summation scenarios along geometry whose edges terminate with vectors nearly orthogonal to the velocity \cite{sinpetruADBSatMethodologyNovel2022, sinpetruADBSatVerificationValidation2022}. This is critical when using the projected image concept because the pixel area must be converted to the surface area required in equation \eqref{eq:drag_fem_eq_}. Validating plates or rectangular prisms is important for demonstrating the effect of the angle of incidence, better known as the angle of attack, and the torque on the plate \cite{hartAnalyticFreeMolecularAerodynamics2018}. On the other hand, the shape of the rectangular prism is critical because many satellites maintain a rectangular geometry, including the CubeSats. For this work, we present the validation of the sphere and rectangular prisms (plate validation is shown in Fig. \ref{drag_panel_results}, appendix A). The flow and gas--surface conditions common to both drag validation cases are summarized in Table \ref{tab:drag_setup}. Atmospheric properties are evaluated with the NRLMSISE-00 model at the stated epoch and altitude; since both cases share the same altitude and epoch, the free-stream density, temperature, velocity, and speed ratio are identical between them.
+
+\begin{table}[h!]
+    \centering
+    \caption{Flow and gas--surface conditions for the drag validation cases. Atmospheric quantities are computed with NRLMSISE-00.}
+    \begin{tabular}{|l|c|c|}
+    \hline
+         \textbf{Parameter} & \textbf{Sphere} & \textbf{Rectangular prism} \\ \hline
+         Geometry & Icosphere, $R = 1.0$ m & Cube, $3\times1\times2$ m \\ \hline
+         Reference area $A_{\text{ref}}$ [m$^2$] & 3.1416 & 2.0 \\ \hline
+         Epoch (UTC) & 2025-10-23T12:00:00 & 2025-10-23T12:00:00 \\ \hline
+         Altitude [km] & 250 & 250 \\ \hline
+         Density $\rho_\infty$ [kg/m$^3$] & $9.46\times10^{-11}$ & $9.46\times10^{-11}$ \\ \hline
+         Temperature $T_\infty$ [K] & 1053.9 & 1053.9 \\ \hline
+         Wall temperature $T_w$ [K] & 300.0 & 300.0 \\ \hline
+         Velocity $v_\infty$ [m/s] & 7759.0 & 7759.0 \\ \hline
+         Speed ratio $s$ & 7.41 & 7.41 \\ \hline
+         Dynamic pressure $q_\infty$ [Pa] & $2.848\times10^{-3}$ & $2.848\times10^{-3}$ \\ \hline
+         $\sigma_N,\ \sigma_T$ & 0.8,\ 0.8 & $\{0,\,0.25,\,0.5,\,0.75,\,1.0\}$ \\ \hline
+         Incidence & source $-\mathbf{z}$ & $\alpha = 30^\circ$, $\beta \in [0^\circ,180^\circ]$ \\ \hline
+         Pixel resolution & $500\times500$ & $500\times500$ \\ \hline
+    \end{tabular}
+    \label{tab:drag_setup}
+\end{table}
+
+\textbf{Sphere:} The first test result is summarized in the Table \ref{tab:sphere_resul}. For the analytical comparison, the equation \eqref{cd_sphere_analytical} is used \cite{hartAnalyticFreeMolecularAerodynamics2018}.
+
+\begin{figure*}[h!]
+\begin{align}
+    C_D & = (2 - \sigma_N + \sigma_T) \left( \frac{1}{2} + \frac{1}{2}\mathrm{erf}(s) \left( 1 + \frac{1}{s^2} - \frac{1}{4s^4} \right) + \frac{(1 + 2s^2) e^{-s^2}}{4s^3\sqrt{\pi}} \right)\nonumber \\
+    &+ \frac{\sigma_N}{3s} \sqrt{\frac{\pi T_W}{T_\infty}} (1 + \mathrm{erf}(s)) + \frac{2 - \sigma_N}{2s^2} + \frac{\sigma_N}{6s^4} \left( 1 + (2s^2 - 1) e^{-s^2} \right) \sqrt{\frac{T_W}{T_\infty}}
+\label{cd_sphere_analytical}
+\end{align}
+\end{figure*}
+
+\begin{table}[h!]
+    \centering
+    \caption{Sphere model perturbation and Drag perturbation computed by the cannonball and Python model.}
+    \begin{tabular}{|c|c|}
+    \hline
+         \textbf{Model} &  $\boldsymbol{C_d}$  \\ \hline
+         CB \cite{sinpetruADBSatMethodologyNovel2022} (Fig. 3 in the paper) & 2.095\\\hline
+         Eq. \eqref{cd_sphere_analytical} & 2.097086 \\\hline
+         PyRASE & 2.095046\\\hline
+         Relative error (CB \cite{sinpetruADBSatMethodologyNovel2022} - PyRASE) & 0.002 [\%] \\ \hline
+         Relative error (Eq. \eqref{cd_sphere_analytical} - PyRASE) & 0.097 [\%] \\ 
+         \hline
+    \end{tabular}
+    \label{tab:sphere_resul}
+\end{table}
+
+The torque from PyRASE is $(-3.15,\ 3.34,\  -34.7)\times10^{-10}$, which is close to zero from perturbation  torque over the $O(10^{-6})$.
+
+\textbf{Rectangular Prism:}
+To validate the generation of data for plane geometries, we used the same rectangular prisms and dimensions presented by Hart et al. \cite{hartAnalyticFreeMolecularAerodynamics2018}, that is, the widths are $3.0,\ 1.0,\ 2.0\ [m]$ for x, y, and z, respectively. Figure \ref{drag_rect_results} shows that the aerodynamic coefficients $C_A, C_S, C_N$ (defined by axis in the body reference system according to \cite{hartAnalyticFreeMolecularAerodynamics2018}) are close to the analytical calculation represented by the continuous lines. This holds across different yaw angles of the incident vector at a fixed angle of attack of $30^\circ$, and for different values of surface parameters $\sigma_N$ and $\sigma_T$.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.8\linewidth]{img/results/rect_aerodynamics_500.png}
+  \caption{Comparison of the analytic Schaaf\&Chambre model and PyRASE calculations for the aerodynamic coefficients of a rectangular prism.}
+  \label{drag_rect_results}
+\end{figure}
+
+
+\paragraph{Summary}
+Our ray-tracing implementation to create training data achieved the following:
+\begin{itemize}
+    \item \textbf{SRP force magnitude error}: $\leq$0.333\% relative to analytical reference. See Table \ref{tab:srp_validation}.
+    \item \textbf{Drag force magnitude error}: For the sphere, $0.097\%$ relative to the Hart analytical solution (Table \ref{tab:sphere_resul}). For the rectangular prism, the total drag coefficient matches the Schaaf--Chambré analytical model within a mean error below $0.7\%$ across the yaw sweep for every accommodation coefficient; the maximum error grows with the accommodation coefficient, from $0.95\%$ at $\sigma=0$ to $7.12\%$ at $\sigma=1$ (Fig. \ref{drag_rect_results}).
+    \item \textbf{Torque validation}: Both drag and SRP torques were correctly computed close to zero (order $1\times10^{-10}$).
+\end{itemize}
+The small residual errors are attributed to discrete sampling effects and can be further reduced by increasing pixel resolution at the cost of computational time. This validation confirms that our ray-tracing pipeline provides high-fidelity ground truth suitable for training neural network surrogates.
+
+\section{Neural Surrogate}
+This section presents the development of a Compact Neural Networks for Radiation and Aerodynamic Surrogates (CannRAS) model that replaces the computationally intensive ray-casting calculations for drag and SRP estimation. The surrogate is designed to maintain high accuracy while meeting the stringent computational constraints of embedded systems.
+
+\subsection{Inputs/Outputs and Normalization}
+The neural network takes as input the three-dimensional unit velocity vectors $\hat{\mathbf{r}}_s$ or $\hat{\mathbf{r}}_v$ in the spacecraft body frame. This choice ensures attitude-independent scaling and enables the network to learn purely geometric relationships without coupling to environmental parameters.
+
+Four different artificial neural networks (ANNs) are trained for the perturbations, each with a three-dimensional output. This allows for the separation of perturbation types, reducing the complexity of the ANN architecture. The outputs of each network represent the normalized force and torque coefficients for both drag and SRP.
+\begin{equation}
+\begin{aligned}
+\mathbf{y_{F_{drag}}} = [\tilde{F}_{x,d}, \tilde{F}_{y,d}, \tilde{F}_{z,d}] & \hspace{5mm}
+\mathbf{y_{\tilde{\tau}_{drag}}} = [\tilde{\tau}_{x,d}, \tilde{\tau}_{y,d}, \tilde{\tau}_{z,d}] \\
+\mathbf{y_{F_{SRP}}} = [\tilde{F}_{x,s}, \tilde{F}_{y,s}, \tilde{F}_{z,s}] & \hspace{5mm}
+\mathbf{y_{\tilde{\tau}_{SRP}}} = [\tilde{\tau}_{x,s}, \tilde{\tau}_{y,s}, \tilde{\tau}_{z,s}].
+\end{aligned}
+\label{eq:ann_outputs}
+\end{equation}
+
+The tilde notation indicates normalized coefficients. The normalization removes environmental dependencies by factoring out the dynamic pressure $q = \frac{1}{2}\rho v^2$ for drag terms and solar radiation pressure $P_{SRP}$ for SRP terms:
+\begin{align}
+\tilde{\mathbf{F}}_{d} &= \frac{2\mathbf{F}_{d}}{\rho v^2}\ [m^2], \quad \tilde{\boldsymbol{\tau}}_{d} = \frac{2\boldsymbol{\tau}_{d}}{\rho v^2}\ [m^3] \\
+\tilde{\mathbf{F}}_{s} &= \frac{\mathbf{F}_{s}}{P_{SRP}}\ [m^2], \quad \tilde{\boldsymbol{\tau}}_{s} = \frac{\boldsymbol{\tau}_{s}}{P_{SRP}}\ [m^3]
+\end{align}
+
+This formulation allows environmental parameters $(\rho, v, P_{SRP})$ to be applied at inference time, enabling cross-regime generalization without retraining.
+
+To ensure numerical stability and efficient training convergence, the output targets undergo standard \textbf{min-max} normalization \cite{lecunEfficientBackProp2012}. This normalization centers the data at zero with a range between -1 and 1, providing optimal conditions for gradient-based optimization.
+
+
+\subsection{Architectures and Training}
+\subsubsection{Network Architecture Design}
+
+The neural network architecture follows a standard multi-layer perceptron (MLP) design with fully connected layers. Based on the universal approximation theorem and empirical guidelines for regression tasks, we systematically explored architectures with varying depth and width \cite{hornikMultilayerFeedforwardNetworks1989, cybenkoApproximationSuperpositionsSigmoidal1989, luExpressivePowerNeural2017}. The network structure is defined as:
+\begin{equation}
+\mathbf{y} = \mathbf{W}_L \sigma(\mathbf{W}_{L-1} \sigma(\cdots \sigma(\mathbf{W}_1 \mathbf{x} + \mathbf{b}_1) \cdots) + \mathbf{b}_{L-1}) + \mathbf{b}_L
+\end{equation}
+
+where $\sigma(\cdot)$ represents the activation function for hidden layers, $\mathbf{W}_i$ and $\mathbf{b}_i$ are the weight matrices and bias vectors for layer $i$. For regression tasks with normalized outputs, no final activation function is required, allowing the network to output values in the full real number range.
+
+\subsubsection{Systematic Architecture Search}
+\label{arq_exploration}
+We conducted a comprehensive grid search over the following hyperparameter space, following established practices for neural architecture search \cite{bergstraRandomSearchHyperParameter2012,elskenNeuralArchitectureSearch2019}:
+
+\begin{itemize}
+    \item \textbf{Network depth (Layers)}: $L \in \{4, 6, 8\}$ layers
+    \item \textbf{Hidden units}: $H \in \{4, 8, 12, 16, 24\}$ neurons per layer
+    \item \textbf{Activation functions}: ReLU, Tanh.
+    \item \textbf{Learning rate}: $\eta \in \{1 \times 10^{-2}, 1 \times 10^{-3}\}$. Weight decay equal to $1 \times 10^{-4}$.
+    \item \textbf{Batch size}: $B \in \{64, 128\}$
+\end{itemize}
+
+Each configuration was trained for up to 1000 epochs with early stopping based on validation loss stagnation (patience = 100 epochs). To account for initialization sensitivity and assess model robustness, we performed three independent runs with different random seeds for each configuration \cite{hendersonDeepReinforcementLearning2018}
+
+The training procedure employed the Adam optimizer \cite{kingmaAdamMethodStochastic2014} with mean absolute error (MAE) loss, thanks to its high robustness to outliers because it uses the absolute difference:
+\begin{equation}
+\mathcal{L} = \frac{1}{N_B} \sum_{i=1}^{N_B} \|\mathbf{y}_i - f_{\theta}(\mathbf{x}_i)\|
+\end{equation}
+
+where $f_{\theta}(\cdot)$ represents the neural network with parameters $\theta$, and $N_B$ is the batch size. Both training and inference are carried out in single precision (float32), the native format of the target microcontroller's FPU; keeping a single precision throughout avoids any train-to-deployment quantization mismatch.
+
+The architecture selection followed a \textbf{memory-constrained} optimization criterion:
+
+\begin{enumerate}   
+    \item \textbf{Primary constraint}: MAE $\mathcal{L} < 0.01$ relative to the normalized training data.
+    \item \textbf{Secondary constraint}: Model size $< 10$ KB for typical MCU flash memory.
+    \item \textbf{Tertiary objective}: Minimize inference latency on resource-constrained hardware.
+\end{enumerate}
+
+Among the configurations satisfying these constraints, the final architecture for each perturbation channel was selected at the knee point of the accuracy--size Pareto front, i.e., the point beyond which further parameter reduction incurs a disproportionate loss of accuracy.
+
+As a systematic alternative to the Pareto knee-point selection adopted here, layer-wise pruning guided by per-layer sensitivity analysis \cite{li_layer-wise_2025} offers a complementary route to compact architectures by assigning distinct pruning ratios across layers. Given the already minimal size of the selected networks (a few hundred parameters), layer-wise pruning offers limited benefit in the present regime; it becomes a relevant complementary technique only if individual network footprints grow substantially, beyond tens of kilobytes per model, as may occur for more complex or multi-output geometries, which is left as future work.
+
+\subsection{Data Splits and Generalization}
+The input space (unit sphere $\mathbb{S}^2 \subset \mathbb{R}^3$) was sampled using uniform random rotations to avoid directional bias.  After comparing metrics from three different methods: Latin Hypercube Sampling (LHS), Halton sequence, and Fibonacci spiral, it was decided to use the \textbf{Halton} distribution applied to a sphere. Fibonacci was discarded to prevent the network from learning about the geometric pattern rather than the vector information of the perturbations. Halton showed better performance on the distribution metrics, covering the sphere better \cite{owenRandomizedHaltonAlgorithm2017,
+zanHighdimensionalAerodynamicData2022, wongSamplingHammersleyHalton1997,
+gonzalezMeasurementAreasSphere2010,
+zhouMixtureDiscrepancyQuasirandom2013}. See appendix \ref{sphere_sampling}.
+
+To assess generalization capabilities beyond standard validation, we evaluated the trained models on synthetic attitude sequences representing the spacecraft's rotation, where each point on the sphere represents the origin of a vector toward the satellite's center. That is, each point is a perturbation vector used to calculate the effects of drag and solar pressure simultaneously.
+
+
+The dataset was partitioned using stratified random sampling to ensure representative coverage across the attitude space:
+\begin{itemize}
+    \item \textbf{Training set}: 70\% 
+    \item \textbf{Validation set}: 20\% 
+    \item \textbf{Test set}: 10\%
+\end{itemize}
+
+\begin{comment}
+\subsection{Baselines and Metrics}
+We established comprehensive baseline comparisons across two categories of methods:
+\subsubsection{Analytical Baselines}
+\begin{enumerate}
+    \item \textbf{Cannonball model}: Spherical approximation using effective cross-sectional area (Eqs.~\ref{eq:cb-drag} and \ref{eq:cb-srp})
+    \item \textbf{N-plate model}: Discrete facet summation without self-occlusion effects
+\end{enumerate}
+
+\subsubsection{Performance Metrics}
+Component-wise coefficient of determination is computed to assess prediction quality for individual force and torque components:
+\begin{equation}
+R^2_j = 1 - \frac{\sum_{i=1}^{N} (y_{i,j} - \hat{y}_{i,j})^2}{\sum_{i=1}^{N} (y_{i,j} - \bar{y}_j)^2}
+\end{equation}
+
+where $\bar{y}_j$ is the mean of true values for component $j$. Values above $R^2 = 0.95$ indicate strong predictive capability suitable for precision spacecraft control applications \cite{wie_space_2008}.
+\end{comment}
+
+\section{Evaluation}
+\subsection{Orbit Simulation Setup}
+
+The orbital propagation employs a two-body formulation with atmospheric drag and solar radiation pressure as the non-conservative perturbations:
+
+\begin{equation}
+\ddot{\mathbf{r}} = -\frac{\mu}{r^3}\mathbf{r} + \mathbf{a}_{\text{drag}} + \mathbf{a}_{\mathrm{SRP}}
+\end{equation}
+
+\noindent where $\mu = 3.986 \times 10^{14}$~m$^3$/s$^2$ is Earth's gravitational parameter and $\mathbf{r}$ is the position vector. The perturbing accelerations $\mathbf{a}_{\text{drag}}$ and $\mathbf{a}_{\mathrm{SRP}}$ are evaluated with three models: the analytical cannonball approximation, the analytical Schaaf--Chambre $N$-plate model, and the PyRASE ray-casting ground truth, the last also providing the labels on which CannRAS is trained. The cannonball and $N$-plate act as baselines: the cannonball is the attitude-independent reference, and the $N$-plate is the strongest geometry-aware analytical competitor, so the surrogate is assessed against a non-trivial baseline rather than only against the weakest one.
+
+Two integration environments are considered:
+
+\begin{itemize}
+    \item \textbf{Ground validation (Desktop):} An explicit Runge-Kutta method of order 4(5) (RK45) with adaptive step size control is used for high-fidelity reference simulations.
+    \item \textbf{Embedded deployment (ESP32):} A fixed-step fourth-order Runge-Kutta (RK4) integrator with $\Delta t = 1$ s is implemented to meet real-time computational constraints.
+\end{itemize}
+
+\paragraph{Dynamic:}
+The orbits are initialized as inclined Keplerian orbits (inclination $45^\circ$, right ascension of the ascending node $30^\circ$) rather than equatorial. An inclined orbit makes the incident flow sweep the body from out-of-plane directions over each revolution, maximizing the probability that a non-convex body occludes part of itself; an equatorial orbit would confine the flow to the orbital plane, where a fixed silhouette is presented and analytical panel summation is exact by construction.
+This choice therefore exposes the self-shadowing regime in which geometry-aware and panel-based models are expected to diverge. Drag scenarios are propagated at 250, 350 and 450~km; SRP scenarios at 500, 1000, and 1500~km. The spacecraft mass is $m = 12$~kg for the 6U CubeSat and $m = 2934$~kg for the Aqua~(B) satellite (dry mass from the NASA Aqua mission documentation~\cite{eoportalAquaEOSPM12024}). 
+Atmospheric density is obtained from NRLMSISE-00, and the simulation epoch is set to 2025-10-23 12:00:00 UTC, with the Sun's position in the ECI frame computed from the low-precision solar ephemeris of Vallado~\cite{valladoFundamentalsAstrodynamicsApplications2007}.
+
+To keep the error comparison focused only on the trained models, the following settings are applied in the simulation:
+
+\begin{itemize}
+    \item Including $J_2$ would superimpose an altitude-dependent secular drift shared by all models, adding absolute trajectory realism but masking the differential position error that isolates the force model.
+    \item A free attitude would let the angle of attack diverge between models within minutes, so the resulting error would reflect divergent orientation histories rather than the force model itself.
+\end{itemize}
+
+The realistic case is not omitted but treated separately: a fully coupled scenario (Section~\ref{sec:cubesat}) activates $J_2$, the gravity-gradient torque and two-way orbit-attitude coupling at 500~km, confirming that the surrogate's advantage survives full dynamics.
+
+Attitude scenarios are reported over a 1~h open-loop window, which represents a worst-case realistic interval between attitude-sensor updates. Without measurement feedback, open-loop attitude propagation diverges for every model, surrogate and analytical alike, over multi-hour spans, so a longer window would not be physically meaningful for any method.
+
+\paragraph{Surface Properties}
+The gas-surface and flow parameters used to generate all ground-truth samples are listed in Table~\ref{tab:gas_surface}. The freestream temperature $T_\infty$ is taken from NRLMSISE-00 at the running altitude rather than held fixed, and the dynamic pressure $\tfrac{1}{2}\rho v^2$ is factored out of the learned mapping and recomputed at runtime, so the surrogate is independent of density and velocity magnitude and depends on the gas-surface parameters only weakly through the speed ratio.
+
+\begin{table}
+\centering
+\caption{Gas-surface and flow parameters used to generate the ground-truth samples.}
+\label{tab:gas_surface}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Parameter} & \textbf{Value} \\
+\hline
+Normal momentum accommodation $\sigma_N$ & 0.8 \\ \hline
+Tangential momentum accommodation $\sigma_T$ & 0.5 \\ \hline
+Wall temperature $T_w$ & 300~K \\ \hline
+Dominant species & Atomic oxygen (O) \\ \hline
+Freestream temperature $T_\infty$ & NRLMSISE-00 (altitude-dependent) \\ \hline
+Freestream velocity $v_\infty$ (400 km) & 7672.6~m/s \\ \hline
+SRP specular fraction $\rho_s$ & 0.2 \\ \hline
+SRP diffuse fraction $\rho_d$ & 0.6 \\ \hline
+Solar radiation pressure $P_{\mathrm{SRP}}$ & $4.56\times10^{-6}$~N/m$^2$ \\ \hline
+\end{tabular}
+\end{table}
+
+\paragraph{Data Generation}
+Each training sample pairs a flow direction on the unit sphere with the force and torque returned by the PyRASE ray-caster for that direction. The directions are drawn from a Halton sequence over $\mathbb{S}^2$ (Appendix~\ref{sphere_sampling}), yielding 50{,}000 samples at a ray resolution of $500\times500$ for the 6U CubeSat and 20{,}000 samples at $750\times750$ for the higher-complexity Aqua~(B) geometry. All samples are generated at a single reference altitude of 400~km, deliberately distinct from the 250, 350 and 450~km used for the drag evaluations. The surrogate therefore never sees the test conditions during training, and its agreement with the ground truth at those altitudes (Section~\ref{sec:cubesat}) measures generalization rather than interpolation within the training range.
+
+Generating the dataset at one altitude is justified by the structure of the learned mapping together with the known sensitivity of free-molecular aerodynamics. As noted above, the dynamic pressure $\tfrac{1}{2}\rho v^2$ is factored out and recomputed at runtime, so altitude enters the learned quantity only through the speed ratio $s = v/\sqrt{2 R T_\infty}$, via the freestream temperature. The three physical drivers of the coefficient behave differently under this choice. The incidence angle, the dominant driver of coefficient variance~\cite{hartAnalyticFreeMolecularAerodynamics2018}, is the network input itself and is sampled exhaustively over the sphere, not held fixed. The gas--surface accommodation, the second dominant driver, is fixed at the representative values $\sigma_N = 0.8$, $\sigma_T = 0.5$ because this study isolates the geometric contribution to the perturbation; capturing its variation through a multiplicative temperature-correction factor is reserved for future work, and as a fixed modeling choice it introduces no altitude dependence. The only quantity that both varies with altitude and is fixed at training time is the speed ratio, and this is precisely one of the parameters that Hart et al.~\cite{hartAnalyticFreeMolecularAerodynamics2018} identify as marginal, alongside wall temperature, molecular mass and freestream velocity. Training at a single altitude is thus expected to generalize across the LEO band, and the 250--450~km tracking of Section~\ref{sec:cubesat} confirms this empirically.
+
+\subsection{6U CubeSat test}
+\label{sec:cubesat}
+The central case study is a 6U CubeSat with two deployed solar panels. Unlike a convex prism, this is a non-convex body: under oblique flow the panels shadow the central body and each other, so part of the wetted surface is occluded from the incident stream. This is precisely the regime an analytical panel ($N$-plate) summation cannot represent, since it assumes every facet is fully exposed; it is therefore the geometry where a ray-traced surrogate is expected to add value over a geometry-aware analytical baseline, not merely over the cannonball. The body measures $200\times100\times300$~mm with two panels of $192\times300\times4$~mm deployed laterally along the $\pm y$ axis at the top ($+z$) face (Fig.~\ref{fig:cubesat_geom}). The spacecraft has a mass of 12~kg, a reference cross-section $A_\mathrm{ref}=0.06$~m$^2$ for the cannonball model, and a body-frame inertia $\mathbf{I}_{6U} = \mathrm{diag}(0.151,\,0.141,\,0.090)$~kg\,m$^2$ (uniform-density model, about the centre of mass). The $N$-plate baseline uses the 18-facet decomposition of the same geometry (six body faces plus six per panel). Ground truth is generated with PyRASE using 50{,}000 Halton-sphere directions at a projection resolution of $500\times500$ pixels.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.6\linewidth]{img/cubesat_6u.png}
+  \caption{\textbf{6U CubeSat} with two deployed solar panels, used as the central case study. The grey body is the spacecraft geometry used for the ray-traced ground truth; the red plates are the equivalent facets of the $N$-plate baseline, each sharing the same centre, normal, and area as the corresponding surface.}
+  \label{fig:cubesat_geom}
+\end{figure}
+
+Each perturbation channel (drag force, drag torque, SRP force, SRP torque) is modeled by an independent specialist network. Applying the knee-point criterion of Section~\ref{arq_exploration} to the accuracy--size Pareto front of Fig.~\ref{fig:pareto_cubesat} returns configuration~7 for all four channels: 4 hidden layers of 8 neurons with tanh activation, 275 trainable parameters. Exported with its weights, biases, and normalization vectors, each network occupies approximately 4.75~KB of flash, and the full four-network stack approximately 19~KB (Section~\ref{sec:hardware}). The selected hyperparameters are summarized in Table~\ref{tab:cubesat_hyperparameters}.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.8\linewidth]{img/ANN/cubesat/pareto_analysis.png}
+  \caption{\textbf{6U CubeSat:} accuracy--size Pareto front over the architecture grid of Section~\ref{arq_exploration}. Each point is a configuration (mean MAE over 5 seeds vs.\ parameter count); the marked knee point is configuration~7 (275 parameters), selected for all four perturbation channels.}
+  \label{fig:pareto_cubesat}
+\end{figure}
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{6U CubeSat}: hyperparameters of the CannRAS configuration selected at the Pareto knee point (configuration~7), and per-channel test accuracy.}
+\label{tab:cubesat_hyperparameters}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|p{150pt}|l|}
+\hline
+\textbf{Hyperparameter} & \textbf{Value} \\
+\hline
+Activation Function & tanh \\ \hline
+Hidden Layers ($L$) & 4 \\ \hline
+Hidden Neurons per Layer ($H$) & 8 \\ \hline
+Learning Rate ($\eta$) & 0.001 \\ \hline
+Batch Size & 64 \\ \hline
+Total Trainable Parameters & 275 \\ \hline
+Test $R^2$ --- drag force & $0.99984 \pm 0.00003$ \\ \hline
+Test $R^2$ --- drag torque & $0.99974 \pm 0.00005$ \\ \hline
+Test $R^2$ --- SRP force & $0.99985 \pm 0.00002$ \\ \hline
+Test $R^2$ --- SRP torque & $0.99971 \pm 0.00004$ \\ \hline
+\end{tabular}
+\vspace{4pt}
+
+\noindent\small Configuration selected at the accuracy--size Pareto knee point. $R^2$ reported as mean $\pm 1\sigma$ over five seeds sharing a fixed data split (only the initialization varies).
+\end{table}
+
+\subsubsection{Drag}
+The drag scenarios isolate the drag force model: the orbit is propagated for 24~h at 250, 350 and 450~km with fixed attitude and $J_2$ omitted (force, Fig.~\ref{fig:cubesat_drag}a), and the attitude is propagated over a 1~h open-loop window at the same altitudes (torque, Fig.~\ref{fig:cubesat_drag}b). Final drag-orbit position errors are collected in Table~\ref{tab:cubesat_drag_orbit}: the $N$-plate improves on the cannonball by about $2.7\times$, while CannRAS improves on the $N$-plate by a further $30$--$38\times$, the additional gain attributable to the panel self-shadowing the $N$-plate cannot represent. The drag-torque branch degrades in the high-density regime, where the near-symmetric body produces a near-zero torque distribution: the final attitude error over the 1~h window is $80.6\pm38.3^\circ$ at 250~km, recovering to $9.1\pm6.7^\circ$ at 350~km and $1.9\pm0.6^\circ$ at 450~km. Despite the high aggregate test $R^2$ of the drag-torque network (Table~\ref{tab:cubesat_hyperparameters}), the low-altitude attitude error is large because the zero-inflated torque distribution is under-represented in the aggregate metric. Even so, CannRAS remains well below the $N$-plate at every altitude ($177.1^\circ$, $91.1^\circ$ and $48.0^\circ$ at 250, 350 and 450~km).
+
+
+\begin{figure}[h!]
+  \centering
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/cubesat/drag/pos_vel_error.png}\\
+    \textbf{(a)} Force (orbit, 250/350/450 km)
+  \end{minipage}\hfill
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/cubesat/drag/attitude_error.png}\\
+    \textbf{(b)} Torque (attitude, 1 h window)
+  \end{minipage}
+  \caption{\textbf{Drag model, 6U CubeSat:} error against the PyRASE ground truth. Solid: CannRAS with inter-seed $\pm1\sigma$ band; dash-dot: $N$-plate; dashed: cannonball (torque omits the cannonball, which produces no torque).}
+  \label{fig:cubesat_drag}
+\end{figure}
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{6U CubeSat}, drag orbit: final position error after 24~h against the PyRASE ground truth.}
+\label{tab:cubesat_drag_orbit}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Altitude} & \textbf{Cannonball} & \textbf{$N$-plate} & \textbf{CannRAS} \\
+ & [km] & [km] & [km] \\
+\hline
+250 km & 92.6 & 34.9 & $1.17 \pm 0.27$ \\ \hline
+350 km & 8.97 & 3.35 & $0.100 \pm 0.027$ \\ \hline
+450 km & 1.27 & 0.47 & $0.012 \pm 0.004$ \\ \hline
+\end{tabular}
+\end{table}
+
+\subsubsection{SRP}
+The SRP scenarios isolate the SRP force model at 500, 1000 and 1500~km (force, Fig.~\ref{fig:cubesat_srp}a; torque over a 1~h window, Fig.~\ref{fig:cubesat_srp}b). The SRP-orbit position error is negligible for every model at all three altitudes (Table~\ref{tab:cubesat_srp_orbit}), since SRP is a weak, density-independent perturbation at these altitudes. The SRP-torque branch converges well on this body, reaching a final attitude error of $0.66\pm0.31^\circ$ against $10.4^\circ$ for the $N$-plate; because the SRP torque depends only on the Sun direction and not on altitude, this value is identical across the three altitudes.
+
+\begin{figure}[h!]
+  \centering
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/cubesat/srp/pos_vel_error.png}\\
+    \textbf{(a)} Force (orbit, 500/1000/1500 km)
+  \end{minipage}\hfill
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/cubesat/srp/attitude_error.png}\\
+    \textbf{(b)} Torque (attitude, 1 h window)
+  \end{minipage}
+  \caption{\textbf{SRP model, 6U CubeSat:} error against the PyRASE ground truth. Solid: CannRAS with inter-seed $\pm1\sigma$ band; dash-dot: $N$-plate; dashed: cannonball.}
+  \label{fig:cubesat_srp}
+\end{figure}
+
+\begin{table}[h!]
+\centering
+\caption{Final SRP-orbit position error after 24~h for the 6U CubeSat.}
+\label{tab:cubesat_srp_orbit}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Altitude} & \textbf{Cannonball} & \textbf{$N$-plate} & \textbf{CannRAS} \\
+\hline
+500~km  & 2.58~m & 1.67~m & $0.029 \pm 0.022$~m \\ \hline
+1000~km & 1.86~m & 1.02~m & $0.039 \pm 0.033$~m \\ \hline
+1500~km & 1.76~m & 1.12~m & $0.028 \pm 0.018$~m \\ \hline
+\end{tabular}
+\end{table}
+
+\subsubsection{Coupled dynamics}
+The final scenario activates the full dynamics at 500~km: $J_2$, gravity-gradient torque, and two-way orbit--attitude coupling, so that forces perturb the orbit, torques perturb the attitude, and the evolving attitude feeds back into both force models. Figure~\ref{fig:cubesat_coupled} shows the orbit (a) and attitude (b) errors. Even under full dynamics CannRAS retains its advantage: the final position error is $1.0\pm0.8$~m against $5.9$~m for the $N$-plate and $31.9$~m for the cannonball, and the final attitude error over the 1~h window is $1.08\pm0.46^\circ$ against $25.6^\circ$ for the $N$-plate. This confirms that the gains of the isolation scenarios survive when $J_2$ and coupling are restored.
+
+\begin{figure}[h!]
+  \centering
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/cubesat/all/pos_vel_error.png}\\
+    \textbf{(a)} Orbit (position/velocity)
+  \end{minipage}\hfill
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/cubesat/all/attitude_error.png}\\
+    \textbf{(b)} Attitude (attitude/rate)
+  \end{minipage}
+  \caption{\textbf{Coupled model, 6U CubeSat at 500~km:} $J_2$ + gravity-gradient + two-way coupling. Solid: CannRAS with inter-seed $\pm1\sigma$ band; dash-dot: $N$-plate; dashed: cannonball.}
+  \label{fig:cubesat_coupled}
+\end{figure}
+
+
+\subsection{Aqua B satellite test}
+\label{sec:aqua}
+To confirm that the gains observed on the 6U CubeSat are not specific to that geometry, the surrogate is evaluated on the Aqua~B satellite, a real spacecraft with an irregular, non-convex body that resists a faithful analytical panel decomposition (Fig. \ref{fig:aqua_geom}). This is the cross-geometry generalization test: the per-geometry training pipeline is applied unchanged, and the two-order-of-magnitude advantage over the cannonball is expected to reproduce on an independent spacecraft. 
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.6\linewidth]{img/aqua_6_geom.png}
+  \caption{\textbf{Aqua~B} spacecraft from the official NASA 3D model, used as the real-spacecraft generalization test. The grey body is the full CAD geometry used directly as the ray-traced ground truth; the red plates are the equivalent facets of the $N$-plate baseline, each obtained by merging coplanar surfaces of a simplified model into a rectangle with matching centre, normal, and area.}
+  \label{fig:aqua_geom}
+\end{figure}
+
+The Aqua~B geometry is the official NASA 3D model of the spacecraft, used directly as the ray-tracing target for PyRASE: the ground truth is generated from the full, real CAD surface, with no simplification. Two auxiliary quantities that a surface STL alone cannot provide were obtained from a simplified box-and-panel model fitted over the real geometry in Autodesk Inventor: (i) the inertia tensor, computed by Inventor under a uniform-density assumption on the simplified solid, since a surface mesh has no inertia and the true mass distribution of Aqua is not publicly available; and (ii) the $N$-plate facets, obtained by merging coplanar triangles of the simplified model into rectangular plates under the geometric conditions given in the geometry builder, each plate storing its centroid, outward normal, and area. This manual facet extraction is laborious and must be repeated for every spacecraft, whereas PyRASE consumes the real CAD model directly; this contrast is itself part of the motivation for a ray-traced surrogate. The spacecraft mass is $m = 2934$~kg (dry mass from the NASA Aqua mission documentation~\cite{eoportalAquaEOSPM12024}), the reference cross-section for the cannonball model is $A_\mathrm{ref} = 101.7$~m$^2$ (mean of the three bounding-box face areas), and the body-frame inertia (uniform-density simplified model, expressed in the ray-tracing frame) is
+
+\begin{equation}
+\mathbf{I}_\mathrm{Aqua} =
+\begin{bmatrix}
+7.68 & 0.009 & 0.229 \\
+0.009 & 8.29 & -0.472 \\
+0.229 & -0.472 & 1.13
+\end{bmatrix}\times 10^{4}~\mathrm{kg\,m^2}.
+\end{equation}
+The $N$-plate decomposition yields 34 facets with a total plate area of 211~m$^2$.
+
+Ground truth is generated with PyRASE using 20{,}000 Halton-sphere directions at a projection resolution of $750\times750$ pixels. The higher resolution than the 6U ($500\times500$) is required because self-shadowing on the finer Aqua geometry makes a resolution-500 label carry about 3\% error; the two sampling budgets are comparable once normalized by per-sample cost, which scales as $(750/500)^2 = 2.25$. The angular coverage depends only on the number of directions: 20{,}000 Halton points give a typical nearest-neighbour gap of $0.92^\circ$ ($1.88^\circ$ worst case), which combined with the fitted $R^2 = 0.9999$ confirms that 20{,}000 samples resolve the directional response.
+
+The Aqua~B network uses the same architecture selected for the 6U at the Pareto knee point (configuration~7: 4 hidden layers of 8 neurons, tanh, 275 parameters; Table~\ref{tab:cubesat_hyperparameters}), confirming that a single compact architecture transfers across geometries without re-tuning. Its deployed footprint is therefore identical to the 6U: approximately 4.75~KB per network and 19~KB for the four-network stack (Section~\ref{sec:hardware}). The per-channel test accuracies for the Aqua~B training runs are reported in Table~\ref{tab:aqua_b_performance}.
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{Aqua~B}: per-channel test accuracy of the CannRAS surrogate,
+using the same architecture as the 6U (Table~\ref{tab:cubesat_hyperparameters}).
+$R^2$ reported as mean~$\pm$~1$\sigma$ over five seeds sharing a fixed data split
+(only the initialization varies).}
+\label{tab:aqua_b_performance}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{|l|c|}
+\hline
+\textbf{Channel} & \textbf{Test $R^2$} \\
+\hline
+Drag force  & $0.99989 \pm 0.00001$ \\ \hline
+Drag torque & $0.99992 \pm 0.00001$ \\ \hline
+SRP force   & $0.99991 \pm 0.00002$ \\ \hline
+SRP torque  & $0.99992 \pm 0.00001$ \\ \hline
+\end{tabular}
+\end{table}
+
+The per-channel accuracies on Aqua~B (Table~\ref{tab:aqua_b_performance}) match
+those obtained on the 6U (Table~\ref{tab:cubesat_hyperparameters}), confirming
+that the compact architecture fits the irregular real geometry as well as the
+simple CubeSat, with no loss of accuracy from the added shape complexity.
+
+\subsubsection{Drag}
+Figure~\ref{fig:aqua_drag} compares the three models against the PyRASE ground
+truth at 250, 350 and 450~km (force, a; torque over a 1~h window, b). The final
+drag-orbit position errors after 24~h are collected in
+Table~\ref{tab:aqua_drag_orbit}. The $N$-plate improves on the cannonball by
+about an order of magnitude, but CannRAS improves on the $N$-plate by a further
+$80$--$110\times$ (an even larger margin than on the 6U) because Aqua's irregular geometry produces more self-shadowing than the analytical panel summation can represent.
+
+Because the Aqua geometry is strongly asymmetric, the drag-torque distribution is not zero-inflated and the torque branch trains successfully (test $R^2 = 0.99992 \pm 0.00001$ over five seeds, Table~\ref{tab:aqua_b_performance}). In a 1~h attitude propagation the resulting orientation error is $0.39^\circ \pm 0.10^\circ$ at 450~km and $4.2^\circ \pm 2.5^\circ$ at 350~km (mean~$\pm$~1$\sigma$ over seeds), against $11.8^\circ$ and $86^\circ$ for the $N$-plate. At 350~km the gain is qualitative, not merely quantitative: CannRAS keeps the propagation inside an operationally useful range while the $N$-plate crosses out of it. At 250~km both models diverge to near-orthogonal errors ($72^\circ$--$85^\circ$) within the hour---not a modelling artifact but a physical property of the dynamics, where the drag torque drives a rotational motion that becomes effectively unpredictable on an orbital timescale, so that small differences in the torque model amplify into full attitude decorrelation. In this regime the relevant figure of merit is the \emph{rate} of divergence, in which CannRAS consistently precedes the $N$-plate at every altitude; the operational implications of the 350--450~km results are discussed in Section~\ref{sec:discussion}.
+
+The downward spikes in the inter-seed bands are very close zero-crossings of the error norm; the propagated trajectory momentarily coincides with the ground truth and appears as sharp drops on the logarithmic axis. They are a plotting artifact of the log scale, not genuine accuracy gains.
+
+\begin{table}[h!]
+\centering
+\caption{\textbf{Aqua~B}, drag orbit: final position error after 24~h against the PyRASE ground truth.}
+\label{tab:aqua_drag_orbit}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Altitude} & \textbf{Cannonball} & \textbf{$N$-plate} & \textbf{CannRAS} \\
+ & [km] & [km] & [km] \\
+\hline
+250 km & 1329.5 & 132.2 & $1.55 \pm 1.42$ \\ \hline
+350 km & 130.2 & 14.7 & $0.132 \pm 0.091$ \\ \hline
+450 km & 24.77 & 2.85 & $0.034 \pm 0.009$ \\ \hline
+\end{tabular}
+\end{table}
+
+
+\begin{figure}[h!]
+  \centering
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/aqua/drag/pos_vel_error.png}\\
+    \textbf{(a)} Force (orbit)
+  \end{minipage}\hfill
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/aqua/drag/attitude_error.png}\\
+    \textbf{(b)} Torque (attitude, 1 h window)
+  \end{minipage}
+  \caption{\textbf{Drag model, Aqua~B:} error against the PyRASE ground truth. Solid: CannRAS with inter-seed $\pm1\sigma$ band; dash-dot: $N$-plate; dashed: cannonball (torque omits the cannonball, which produces no torque).}
+  \label{fig:aqua_drag}
+\end{figure}
+
+\subsubsection{SRP}
+Figure~\ref{fig:aqua_srp} shows the SRP scenarios at 500, 1000 and 1500~km. As with the 6U (Section~\ref{sec:cubesat}), SRP is altitude-independent and no eclipse is modelled, so the SRP-torque attitude propagation coincides across the three altitudes and we report a single value: over a 1~h window the surrogate reduces the attitude error from $2.29^\circ$ ($N$-plate) to $0.073^\circ \pm 0.034^\circ$ (mean~$\pm$~1$\sigma$ over seeds), a $\sim\!30\times$ improvement, with the angular-rate error dropping from $2.2\times10^{-5}$ to $6.4\times10^{-7}$~rad/s. The SRP-orbit position error, in contrast, varies with altitude through the orbital dynamics and is reported per altitude in Table~\ref{tab:aqua_srp_orbit}: CannRAS stays below $0.12$~m at every altitude, one to two orders of magnitude under the $N$-plate and cannonball baselines, confirming that the surrogate captures the SRP force and torque of a real spacecraft.
+
+\begin{figure}[h!]
+  \centering
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/aqua/srp/pos_vel_error.png}\\
+    \textbf{(a)} Force (orbit)
+  \end{minipage}\hfill
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{img/ANN/aqua/srp/attitude_error.png}\\
+    \textbf{(b)} Torque (attitude, 1 h window)
+  \end{minipage}
+  \caption{\textbf{SRP model, Aqua~B:} error against the PyRASE ground truth. Solid: CannRAS with inter-seed $\pm1\sigma$ band; dash-dot: $N$-plate; dashed: cannonball.}
+  \label{fig:aqua_srp}
+\end{figure}
+
+\begin{table}[h!]
+\centering
+\caption{Final SRP-orbit position error after 24~h for the Aqua~(B) satellite.}
+\label{tab:aqua_srp_orbit}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Altitude} & \textbf{Cannonball} & \textbf{$N$-plate} & \textbf{CannRAS} \\
+\hline
+500~km  & 37.9~m & 4.27~m & $0.119 \pm 0.063$~m \\ \hline
+1000~km & 14.2~m & 4.64~m & $0.101 \pm 0.060$~m \\ \hline
+1500~km & 14.6~m & 0.70~m & $0.041 \pm 0.021$~m \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Hardware evaluation performance}
+\label{sec:hardware}
+CannRAS exports the trained network weights as a text file, enabling direct translation to C/C++ for embedded deployment. An ESP32 is used as an example; while not widely used in satellites, it offers performance similar to current onboard computer capabilities. Table~\ref{tab:embedded_results} reports the deployment metrics for the configuration-7 network on the Aqua B training results. The forward pass itself is inexpensive (0.6 ms); the cost of a full propagation step is instead dominated by the atmospheric density evaluation, since each RK4 step calls NRLMSISE-00 four times, one per stage. The surrogate is therefore not the bottleneck of the on-board propagator.
+
+\begin{table}[!h]
+\caption{Embedded Implementation Results on ESP32}
+\label{tab:embedded_results}
+\setlength{\tabcolsep}{5pt}
+\centering
+\begin{tabular}{|p{100pt}|p{155pt}|}
+\hline
+\textbf{Parameter} & \textbf{Value/Description} \\
+\hline
+\multicolumn{2}{|c|}{\textbf{Hardware Specification}} \\
+\hline
+Microcontroller & ESP32-D0WD-V3 \\
+Clock Frequency & 240 MHz \\
+Available Heap & 327.24 KB \\
+\hline
+\multicolumn{2}{|c|}{\textbf{CannRAS Model Metrics}} \\
+\hline
+\textbf{Model Storage (Flash)} & \textbf{$\approx$ 5 KB per network} ($\approx$ 20 KB for the full four-network stack) \\
+RAM Usage & $<$ 1 KB (Negligible) \\
+Inference Latency & 0.6 ms per inference (a full RK4 propagation step is $\approx$ 22 ms: four RHS evaluations per step, each with an NRLMSISE-00 density call) \\
+Energy per Step & $\approx$ 0.1 mJ \\
+\hline
+\multicolumn{2}{|c|}{\textbf{Propagator Context}} \\
+\hline
+Integration Scheme & Runge-Kutta 4 (RK4) \\
+Time Step ($dt$) & 1.00 s \\
+Orbit Altitude & 400 km \\
+\hline
+\end{tabular}
+\end{table}
+
+
+
+\section{Discussion}
+\label{sec:discussion}
+% trade-offs, failure cases, operational viability
+\subsection{Evaluation impact}
+The results demonstrate that the CannRAS surrogate reduces propagation error by up to two orders of magnitude relative to the cannonball baseline, and by a further one to two orders relative to the analytical $N$-plate, while keeping computational and memory cost compatible with on-board deployment. On the 6U CubeSat, the final drag-orbit position error over 24~h falls from 1.27--92.6~km (cannonball) and 0.47--34.9~km ($N$-plate) to 0.012--1.17~km for CannRAS across 250--450~km (Table~\ref{tab:cubesat_drag_orbit}, Fig.~\ref{fig:cubesat_drag}). On the Aqua~B satellite, whose irregular, self-occluding geometry is far from any panel idealization, the margin widens: CannRAS reaches 0.034--1.55~km against 2.85--132~km ($N$-plate) and 24.8--1330~km (cannonball) (Table~\ref{tab:aqua_drag_orbit}, Fig.~\ref{fig:aqua_drag}). The two-order improvement over the cannonball therefore holds against a non-trivial, geometry-aware competitor, and the additional gain over the $N$-plate is attributable to the self-shadowing that a panel summation cannot represent --- largest precisely at low altitude, where drag dominates.
+
+These characteristics support two operational scenarios. The first is ground-based constellation management, where the lightweight surrogate enables geometry-aware drag modeling across large satellite populations. With an inference time of 0.6~ms on an ESP32 at 240~MHz, a desktop processor evaluates the network in the order of microseconds per call; for a constellation of 10{,}000 satellites propagated over 24~h at a 1~s step, this is an estimated computation time on the order of minutes, against the hours required by iterative ray-casting ground-truth evaluation. The Starlink losses of February~2022 and May~2024 showed that even moderate geomagnetic storms can drive density excursions sufficient to compromise orbit predictions based on simplified drag models. CannRAS does not address density-forecast uncertainty, but it removes the geometric-modeling-error component by replacing the attitude-independent cannonball with a geometry-resolved surrogate, reducing the geometry-induced position uncertainty from tens or hundreds of kilometers to the order of one kilometer or less --- operationally significant for routine conjunction screening.
+
+The second scenario is autonomous, on-board propagation between external attitude updates. Open-loop attitude propagation diverges for every model over multi-hour spans (Section~\ref{sec:cubesat}), which is why the attitude comparisons are reported over a 1~h window; that window corresponds to a realistic interval between successive attitude determinations. In proximity and inspection operations, a servicer estimates the pose of another vehicle from on-board sensing and refreshes it only intermittently~\cite{gong_angles-only_2018, sun_non-cooperative_2022}, and between refreshes the state must be carried forward by prediction, for which the attitude-determination and open-loop propagation framework is standard~\cite{markleyFundamentalsSpacecraftAttitude2014}. Across such an interval, a compact perturbation surrogate lets the on-board processor propagate geometry-resolved force and torque without ground contact: this is where a $\sim$5~KB network per channel earns its place, bringing geometry-aware fidelity to a microcontroller-class budget where a full ray-casting engine cannot run.
+
+This capability is, however, conditional on the target geometry being known. Unlike a purely data-driven state estimator that operates without a shape model, PyRASE and CannRAS must be trained a priori on the CAD geometry of the specific spacecraft, and --- for the analytical baseline --- the manual facet extraction of Section~\ref{sec:aqua} must be carried out once per geometry, offline. The surrogate therefore applies where the geometry is characterized: a spacecraft modeling its own perturbations, or a target for which a CAD model is available, as for Aqua~B. It does not extend to objects of a priori unknown shape. Knowing the geometry is not incidental to the method --- it is indispensable.
+
+For on-board autonomous operations, the sub-millisecond inference time and 1.39 KB flash footprint enable real-time orbit propagation on satellite-class hardware. Satellites with limited ground contact windows could use the ANN-based propagator for autonomous collision avoidance assessment between ground passes. As shown in Table \ref{tab:extrapolated_results}, the model remains performant across common spacecraft avionics platforms, consuming less than 1\% of a 10 Hz control loop budget on the STM32F4.
+The SRP model results (Fig. \ref{srp_aqua_error}) show a similar pattern, with the ANN closely tracking the ground truth while the cannonball model diverges by two orders of magnitude. For missions exploiting SRP for orbit or attitude management, such as the MESSENGER solar sailing operations \cite{oshaughnessyMESSENGERsUseSolar2014}, accurate SRP force and torque prediction from a compact surrogate offers a practical alternative to on-ground precomputed look-up tables.
+
+Finally, Fig. \ref{hill_frame} presents the relative position error in the Hill frame at 300 km altitude for the Aqua-B geometry, comparing the spherical and ANN models against the GT. The dominant error component lies along the along-track direction, as expected from the cumulative effect of drag modeling discrepancies on the orbital phase. However, non-negligible errors are also observed in the radial and cross-track directions, reflecting attitude-dependent force components that the spherical model cannot capture. These contributions are particularly relevant for ground-based constellation simulation, where accurate relative positioning is critical for collision avoidance analysis, and for onboard propagation in formation flying scenarios where cross-track and radial accuracy directly affect station-keeping performance. 
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.8\linewidth]{img/ANN/aqua/hill_orbit_comparison.png}
+  \caption{\textbf{Hill Frame Comparison:} Relative position error in the Hill frame at 300 km altitude for the Aqua-B geometry. Left: spherical model. Right: ANN model. Both are compared against the PyRASE. The color map represents the propagation time in hours. Note the difference in scale between the two plots, with the spherical model showing along-track errors of hundreds of kilometers compared to tens of kilometers for the ANN model.}
+  \label{hill_frame}
+\end{figure}
+
+\subsection{Torque Prediction Limitations}
+\label{torque_disc}
+Having validated the ray-caster force on the rectangular prism (Section~\ref{sec:validation}), it was natural to also examine the torque produced on that same geometry. Doing so exposed a limitation of the current training methodology. For the prism, the per-component torque distribution is sharply concentrated at zero --- more than 4{,}000 of roughly 7{,}000 samples are effectively null --- because the geometry is highly symmetric and its center of mass sits at the geometric center, so the center of pressure nearly coincides with the center of mass and the net torque very nearly cancels for most incidence directions. Trained on such a distribution, the network collapses to the trivial zero solution and fails to recover the small non-zero torques, yielding a coefficient of determination near zero (Fig.~\ref{drag_rect_error}). Attempts to counter this with weighted loss terms and a quantile-transformer remapping of the targets were unsuccessful: rebalancing the near-zero mass destroys the physical scale of the torque and the transformed distribution is no longer representative.
+
+This behavior is an artifact of near-symmetric geometries whose net torque is negligible, not a general failure of the surrogate. Because the prism is used only for force validation and does not enter the orbital demonstration cases, the finding does not affect the propagation results. Once the symmetry is broken --- the 6U CubeSat with deployed panels, or the irregular Aqua~(B) body --- the torque distribution moves away from zero and the network trains correctly, reaching $R^2 > 0.9$ on the test set (Fig.~\ref{drag_aqua_torque_error}). Extending reliable torque learning to the near-symmetric, zero-dominated regime, through sign-aware loss functions or asymmetric architectures, is left to future work.
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.8\linewidth]{img/ANN/rect/test_predictions_torque.png}
+  \caption{\textbf{Drag model:} Comparison of \textbf{rectangular prism} torque between the CannRAS response on the test set and the torque computed by PyRASE. Because the data is concentrated at zero, the current training methodology stagnates at zero.}
+  \label{drag_rect_error}
+\end{figure}
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.8\linewidth]{img/ANN/aqua/test_predictions_torque.png}
+  \caption{\textbf{Drag model:} Comparison of \textbf{Aqua~(B)} satellite torque between the CannRAS response on the test set and the torque computed by PyRASE. When the generated torque is not concentrated at zero, the current training methodology achieves $R^2 > 0.9$.}
+  \label{drag_aqua_torque_error}
+\end{figure}
+\subsection{Prediction uncertainty}
+The PyRASE ground truth sets a lower bound on the achievable accuracy. For the rectangular prism, the error between the ray-traced coefficients and the analytical Schaaf~\&~Chambre reference has mean values of order $10^{-5}$ and standard deviations below $10^{-2}$ for all three components ($C_A$, $C_N$, $C_S$) (Fig.~\ref{coeff_error_dist_rectangular}). Propagating this bound through the normalized force coefficient $\tilde{F}_d = 2F_d/(\rho v^2)$ at a representative 300~km condition ($\rho \approx 10^{-11}$~kg/m$^3$, $v \approx 7700$~m/s) gives $\sigma_F \approx 3\times10^{-7}$~N, several orders of magnitude below the drag force itself ($10^{-4}$--$10^{-3}$~N for spacecraft of this size). The discretization and surrogate approximation therefore have a negligible effect on the integrated force.
+
+A second robustness property concerns altitude. Because the dynamic pressure $\tfrac{1}{2}\rho v^2$ is factored out and recomputed at runtime, the network learns only the non-dimensional directional shape of the perturbation, and the training altitude does not fix the operating altitude. The surrogate is trained at a single 400~km condition but evaluated at 250, 350 and 450~km --- all distinct from training --- and tracks the ground truth at every altitude (Section~\ref{sec:cubesat}), where $\rho$, $T_\infty$ and $v$ all differ from the training values. The only residual dependence enters through the speed ratio, and it is weak: the sensitivity analysis of Hart et al.~\cite{hartAnalyticFreeMolecularAerodynamics2018} shows that the variance of the free-molecular drag coefficient is dominated by the incidence and sideslip angles and the energy accommodation, while $T_\infty$, $T_w$, molecular mass and $V_\infty$ contribute marginally. The 250--450~km tracking is thus the empirical confirmation that residual sensitivity to the gas--surface parameters is negligible over the altitude band studied.
+
+The method does not yet provide per-sample confidence intervals. The five-seed training (Table~\ref{tab:cubesat_hyperparameters}) already serves as a minimal ensemble whose inter-seed variance gives the first-order uncertainty band reported on the propagation and attitude figures, at modest cost: one network per channel occupies $\sim$4.75~KB, the four-channel stack $\sim$19~KB, and even replicating all four channels across five seeds for on-board variance estimation totals $\sim$95~KB --- still well within the ESP32's 327~KB heap. More rigorous approaches, including Monte Carlo dropout and out-of-distribution detection, are deferred to future work. Reduced-order uncertainty propagation along sensitive directions~\cite{zhou_reduced-order_2025} offers a complementary route, propagating input uncertainty through a low-dimensional subspace rather than an output ensemble.
+
+\subsection{Hardware extrapolation}
+To assess the portability of the CannRAS model to other common spacecraft avionics, inference times were projected based on the measured ESP32 performance. For architectures with hardware Floating Point Units (FPU), such as the STM32F4 and H7, performance scales linearly with clock frequency ($t \propto 1/f$). As shown in Table \ref{tab:extrapolated_results}, the model remains highly performant on the industry-standard STM32F4 (approx. 0.86 ms), consuming less than 1\% of the control loop time at 10 Hz. However, on platforms lacking hardware FPUs (e.g., Cortex-M0+ or older AVR32 systems), the latency increases significantly due to the software emulation overhead required for neural network matrix multiplications. Despite this, the memory footprint remains constant ($<20$ KB), ensuring compatibility even on highly constrained legacy systems.
+
+\begin{table}[htbp]
+\caption{Measured (ESP32) and Projected Inference Times across Common Space Architectures}
+\label{tab:extrapolated_results}
+\centering
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Platform} & \textbf{Arch.} & \textbf{Clock} & \textbf{Inference (ms)} \\
+\hline
+\textbf{ESP32 (Ref)} & Xtensa & 240 MHz & \textbf{0.60}\\
+STM32H7 & Cortex-M7 & 480 MHz & $\approx$ 0.30 \\
+STM32F4 & Cortex-M4 & 168 MHz & $\approx$ 0.86  \\
+RP2040 (Pico) & Cortex-M0+ & 133 MHz & $\approx$ 25.0 \\
+AVR32 & UC3 & 66 MHz & $\approx$ 40.0 \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Conclusion}
+This work presented PyRASE/CannRAS, a methodology for developing compact artificial neural network surrogates that predict atmospheric drag and solar radiation pressure forces and torques for spacecraft operating in low Earth orbit. The approach addresses the fundamental tension between the geometric fidelity achievable through ray-tracing methods and the computational constraints of on-board satellite processors.
+
+The ray-tracing ground truth pipeline was validated against analytical solutions, achieving drag force errors below 3\% for rectangular prisms and below 0.34\% for spheres, with SRP errors under 0.21\%. Numerical artifacts arising from discrete pixel sampling were mitigated through gap interpolation, reducing residual torques from O($10^{-10}$) to machine precision levels for symmetric geometries.
+
+The surrogate architecture was selected for each perturbation channel at the knee point of an accuracy--size Pareto front, yielding a single compact configuration---four hidden layers of eight neurons with tanh activation, 275 parameters---that transfers unchanged across geometries. Two spacecraft were evaluated: a 6U CubeSat with deployed solar panels as the central case study, and the Aqua B satellite as a real-spacecraft generalization test.
+
+In 24-hour orbital propagation the surrogate reduced drag-induced position error by up to two orders of magnitude relative to the cannonball baseline and by a further one to two orders relative to the geometry-aware N-plate panel model. On the 6U CubeSat the final position error across 250--450 km fell to 0.012--1.17 km, against 0.47--34.9 km for the N-plate and 1.27--92.6 km for the cannonball. On the irregular, self-occluding Aqua B geometry the margin widened to 0.034--1.55 km, against 2.85--132 km (N-plate) and 24.8--1330 km (cannonball), the additional gain over the N-plate attributable to the self-shadowing that a panel summation cannot represent. Under fully coupled dynamics at 500 km---$J_2$, gravity-gradient torque, and two-way orbit--attitude coupling---the advantage persisted, with a final position error of 1.0 m against 5.9 m for the N-plate and 31.9 m for the cannonball.
+
+Embedded deployment on an ESP32 microcontroller achieved a network inference time of 0.6 ms with a flash footprint of approximately 5 KB per network (about 20 KB for the full four-network stack), confirming feasibility for real-time on-board orbit propagation on satellite-class hardware; a complete RK4 step takes about 22 ms, dominated by the atmospheric density evaluation rather than by the surrogate. Extrapolation to common flight processors indicates sub-millisecond inference on STM32H7 platforms.
+
+A limitation of the current methodology is torque prediction for near-symmetric geometries. For a symmetric rectangular prism---a common CubeSat form factor---the center of pressure nearly coincides with the center of mass, so the torque distribution is sharply concentrated at zero and the network stagnates at the trivial solution. The limitation is geometry-specific rather than methodological: once the geometry is sufficiently asymmetric, as for the Aqua B body, the torque branch trains reliably, with test R\textsuperscript{2} exceeding 0.999, while the force branch is unaffected in every case. The torque surrogate therefore applies to self-shadowing and irregular geometries but not, in its present form, to bodies whose net torque is near-zero by symmetry.
+
+Future work will address torque prediction in the near-symmetric regime through sign-aware loss functions or asymmetric architectures, rather than the quantile-transform remapping that proved unsuccessful here; extend the methodology to articulated spacecraft with time-varying geometry; and incorporate per-sample uncertainty quantification for safety-critical use such as autonomous conjunction screening.
+
+\input{appendix}
+
+\subsection*{Acknowledgements}
+\label{acknowledgements}
+This research was funded by the UK Space Agency via the National Space Innovation Programme, grant UK-SAG22~0042, for Phase~3 of the ALIGN Laser Optical Communications for CubeSats project. The authors acknowledge Telespazio-UK and SMS Electronics Ltd.\ for technical support.
+
+\subsection*{Declaration of competing interest}
+
+The authors have no competing interests to declare that are relevant to
+the content of this article.
+
+\subsection*{Electronic Supplementary Material (ESM)}
+
+No electronic supplementary material is provided.
+
+\section*{References}
+
+\bibliographystyle{astrobib}
+\bibliography{references}
+
+\subsection*{Author biography}
+
+\begin{biography}[img/EO-photo.jpg]{El\'ias Obreque}, received his degree in Aerospace Engineering from the University of Concepción in 2018. From 2018 to 2024, he worked at the Space and Planetary Exploration Laboratory {SPEL}) at the University of Chile with the SUCHAI 2, SUCHAI 3, and PlantSat CubeSats, which were launched in 2022. In 2024, he received his PhD in electrical engineering from the University of Chile. He is currently part of the Northumbria Space Technology Laboratory (\href{https://www.northumbria.ac.uk/about-us/academic-departments/mathematics-physics-and-electrical-engineering/research/northumbria-space-technology-laboratory/}{NSTL}), where he began a postdoctoral position at Northumbria University, Newcastle Upon Tyne, UK. He has been working on CubeSat navigation system integration and testing, software-in-the-loop, and the use of machine learning tools for system calibration and identification improvements. His research interests focus on guidance, navigation, and control systems; propulsion systems; and intelligent control systems.
+\end{biography}
+
+\begin{comment}    
+\begin{biography}[img/Wicks-Robert.png]{Robert T. Wicks} (M'25) received the M. Sci degree in physics from Imperial College London, London, UK, in 2005 and the P.hD. degree in space physics from Warwick University, Coventry, UK, in 2009. 
+
+From 2009 to 2012, he was a Research Assistant with the Space and Atmospheric Physics Research Group, Imperial College London, London, UK. From 2012 to 2015 he was a NASA Postdoctoral Program Researcher at NASA Goddard Space Flight Centre, Maryland, USA. In 2015 he became a lecturer at Mullard Space Science Laboratory, University College London, London, UK and since 2020 he has been an associate professor and professor at Northumbria University, Newcastle upon Tyne, UK.
+
+His research interest includes the study of turbulent plasma dynamics in the solar wind and the satellite technology that enables the in-situ measurement of plasma in space. Since 2020 he has worked on optical communications technologies for small satellites to enable the use of multi-spacecraft constellations in data-intensive science missions. 
+\end{biography}
+\end{comment}
+
+\end{document}
