@@ -3,13 +3,15 @@
 #include <Arduino.h>
 #include "src/drag.h"
 #include "src/srp.h"
-
+#include "src/statistic.h"
+    
 extern "C" unsigned long mlp_now_us(void) { return micros(); }
 
 void setup() {
     Serial.begin(115200);
     delay(500);
     Serial.println("MLP surrogate propagation harness");
+    run_statistic();
     run_drag();
     run_srp();
     Serial.println("\nDone.");
