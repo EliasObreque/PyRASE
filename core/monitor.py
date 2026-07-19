@@ -606,7 +606,7 @@ def show_error_local_coefficient_per_angle(aoa_list, error_c_a_list, error_c_s_l
     ax.grid(True, color='gray', alpha=0.5, linewidth=0.5)
 
     # Labels
-    ax.set_xlabel(r"Angle of attack $\alpha$ [deg]", color=text_color)
+    ax.set_xlabel(r"Yaw angle $\beta$ [deg]", color=text_color)
     ax.set_ylabel(r"Error $C_{A,S,N}$ [%]", color=text_color)
 
     # Plot data - GROUP BY SIGMA VALUE
