@@ -20,3 +20,7 @@
 /results/example_basic/rect_prism_data_1000_sample_10000/drag_f
 /results/optimization/rect_prism_data_1000_sample_10000
 /training_curves.png
+
+# Local HPC fetch helpers (contain SSH account / remote home paths)
+/scripts/fetch_simulations.py
+/scripts/fetch_best_models.py

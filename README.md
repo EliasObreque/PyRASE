@@ -1,20 +1,22 @@
 # ML-Based Model for Drag and SRP
 
-A machine learning-based model for computing atmospheric drag and Solar Radiation Pressure (SRP) on satellites using advanced ray tracing techniques.
+A machine learning-based model for computing atmospheric drag and Solar Radiation Pressure (SRP) on satellites using advanced ray tracing techniques, with ANN surrogates for host and ESP32 propagation.
 
 ## 🚀 Features
 
 - **Ray Tracing Engine**: High-performance ray tracing for satellite geometry analysis
-- **SRP Validation**: Tools for validating Solar Radiation Pressure models
-- **Sphere Calibration**: Calibration utilities for spherical satellite models
-- **Optimal Ray Tracing**: Optimized algorithms for efficient computation
-- **Drag Validation**: Atmospheric drag model validation tools
+- **ANN Surrogates**: Compact MLPs for drag and SRP force/torque coefficients
+- **Orbit & Attitude Propagation**: Host RK45/RK4 campaigns under `simulations/`
+- **ESP32 Export**: Convert trained weights to Arduino C via `scripts/esp32_export.py`
+- **On-device Harness**: Fixed-step RK4 propagation and timing on ESP32 (`esp32code/`)
+- **SRP / Drag Validation**: Tools for validating models against ray-traced references
 
 ## 📋 Prerequisites
 
 - Python 3.8 or higher
 - pip package manager
 - (Optional) CUDA-capable GPU for accelerated computations
+- (Optional) Arduino IDE / PlatformIO for building `esp32code/`
 
 ## 🔧 Installation
 
@@ -49,75 +51,133 @@ pip install -r requirements.txt
 
 ```
 ml-base-model-for-drag-and-srp/
-├── core/
-│   ├── monitor.py              # Visualization and monitoring tools
-│   ├── optimal_ray_tracing.py  # Optimized ray tracing algorithms
-│   ├── ray_tracing.py          # Core ray tracing implementation
-│   ├── calibration_sphere.py   # Sphere calibration utilities
-│   ├── drag_validation.py      # Drag model validation
-│   ├── srp_validation.py       # SRP model validation
-│   ├── ann_tools.py            # Artificial Neural Network optimization
-│	└── orbit_propagation.py    # Orbit propagation with RK45
-├── models/                     # 3D models directory
-├── results/                    # Output results directory
-├── requirements.txt            # Python dependencies
-└── README.md                   # This file
+├── core/                       # Ray tracing, drag/SRP models, ANN tools, propagation
+│   ├── optimal_ray_tracing.py
+│   ├── drag_models.py
+│   ├── srp_models.py
+│   ├── ann_tools.py
+│   ├── orbit_propagation.py    # Orbit / attitude RK45 & RK4
+│   ├── density_model.py
+│   └── ...
+├── models/                     # Satellite geometries and meshes
+├── simulations/                # Host ANN vs GT / N-plate propagation campaigns
+│   ├── sim_01_drag_force.py
+│   ├── sim_02_drag_torque.py
+│   ├── sim_03_srp_force.py
+│   ├── sim_04_srp_torque.py
+│   ├── sim_05_coupled.py
+│   └── ...
+├── scripts/                    # Utilities (export, fetch, calibration, benches)
+│   └── esp32_export.py         # ANN dumps → Arduino C for esp32code/
+├── esp32code/                  # ESP32 Arduino sketch (MLP + RK4 harness)
+│   └── main/
+│       ├── main.ino
+│       └── src/                # mlp, propagate, drag/srp suites, weight files
+├── validation/                 # Reference / validation helpers
+├── results/                    # Datasets, optimization dumps, simulation outputs
+├── create_training_data_stl.py
+├── create_training_data_simple.py
+├── optimal_ann_parallel_v2.py
+├── comparing_model_ann.py
+├── compare_esp32_host.py       # Host RK4 vs ESP32 finals
+├── requirements.txt
+└── README.md
 ```
 
 ## 🎯 Usage
 
-### Main Files
+### 1. Creating datasets
 
-1. Creating dataset
 ```
-create_training_data_stl.py # Create trining data from STL
-	- Input: res_x, res_y, N_SAMPLES
-	- Output: Dataset - "./results/data/{MODEL_NAME}"
+create_training_data_stl.py      # Training data from STL
+  - Input: res_x, res_y, N_SAMPLES
+  - Output: ./results/data/{MODEL_NAME}
 
-create_training_data_simple.py # Create training data from PyVista PolyData
-	- Input: Define geometry, res_x, res_y, N_SAMPLES
-	- Output: Dataset - "./results/data/{MODEL_NAME}"
-```
-
-2. Training ANN
-```
-optimal_ann_parallel.py # Training 
-	- Input: DATA_PATH, PERTURBATION_STATE, EPOCHS
-	- Output: *.txt file with weights and code implementation of the ANN
-			  - ANN models - "results/optimization/{MODEL_NAME}/PERTURBATION_STATE/"
+create_training_data_simple.py   # Training data from PyVista PolyData
+  - Input: geometry, res_x, res_y, N_SAMPLES
+  - Output: ./results/data/{MODEL_NAME}
 ```
 
-3. Simulation comparison
+### 2. Training ANN
+
 ```
-comparing_model_ann.py # Comparison
-	- Input: mesh_path, config_path, model_name_path, n_orbits
-	- Output: Simulation results - "./results/example_basic/{MODEL_NAME}/PERTURBATION_STATE/"
+optimal_ann_parallel_v2.py
+  - Input: DATA_PATH, PERTURBATION_STATE, EPOCHS
+  - Output: ESP32 weight dumps (*.txt) and model.pkl under
+            results/optimization/{MODEL_NAME}/{STATE}/config_*/
 ```
 
+### 3. Host simulations (`simulations/`)
 
-### Running SRP Validation
+Run ANN vs ground-truth (ray-traced mesh / N-plate) propagation for drag and SRP:
+
+| Script | Purpose |
+|--------|---------|
+| `sim_01_drag_force.py` | Drag force — orbit propagation |
+| `sim_02_drag_torque.py` | Drag torque — attitude propagation |
+| `sim_03_srp_force.py` | SRP force — orbit propagation |
+| `sim_04_srp_torque.py` | SRP torque — attitude propagation |
+| `sim_05_coupled.py` | Coupled force/torque cases |
+| `plot_pareto.py` | Pareto / optimization plots |
+| `test_dt_convergence.py` | Step-size convergence checks |
+
+Example:
 
 ```bash
-python ./core/srp_validation.py
+python simulations/sim_01_drag_force.py
 ```
 
-This script validates the Solar Radiation Pressure model using ray tracing on satellite geometry.
+Results are written under `results/simulations/{DATASET}/{sim_name}/`.
 
-### Running Sphere Calibration
+### 4. Simulation comparison (legacy helper)
+
+```
+comparing_model_ann.py
+  - Input: mesh_path, config_path, model_name_path, n_orbits
+  - Output: ./results/example_basic/{MODEL_NAME}/{PERTURBATION_STATE}/
+```
+
+### 5. Scripts (`scripts/`) and ESP32 export
+
+`scripts/` holds supporting utilities (model fetch, calibration, benches, inertia, etc.). The critical bridge to on-device code is **`scripts/esp32_export.py`**.
+
+After training, ANN weight dumps live under
+`results/optimization/<data>/<state>/config_<config>/seed_*/`.
+`esp32_export.py` converts those dumps into Arduino-compatible C sources under
+`esp32code/main/src/`:
+
+- `W_*.c` weight files per state and seed (`drag/` and `srp/`)
+- regenerated `nets.c` / `nets.h` tables (`DRAG_F`, `DRAG_T`, `SRP_F`, `SRP_T`)
+- creates `mlp.h` only if missing; **never** overwrites `mlp.c` or `main.ino`
 
 ```bash
-python ./core/calibration_sphere.py
+python scripts/esp32_export.py --config 7 --data cubesat_6u_deploy_data_500_sample_50000
 ```
 
-Calibrates the model using a spherical reference geometry for accuracy verification.
+You must run this export (with the matching `--config` and `--data`) before building or flashing `esp32code/`, otherwise the firmware will not use the latest trained networks.
 
-### Running Drag Validation
+### 6. ESP32 firmware (`esp32code/`)
 
-```bash
-python ./core/drag_validation.py
+Arduino project that runs the compact MLP surrogates on-device with a fixed-step RK4 harness (orbit and attitude), NRLMSISE-00 density for drag cases, and Serial reporting of per-seed finals, statistics, and µs/step.
+
+Layout:
+
+```
+esp32code/main/
+├── main.ino              # Entry: runs statistic, drag, and SRP suites
+└── src/
+    ├── mlp.c / mlp.h     # Fixed MLP architecture (config 7: 3→8×4→3, tanh)
+    ├── nets.c / nets.h   # Generated pointer tables (from esp32_export.py)
+    ├── propagate.c/.h    # Fixed-step RK4
+    ├── drag.c/.h         # Drag force/torque test suites
+    ├── srp.c/.h          # SRP force/torque test suites
+    ├── nrlmsise-00*      # Atmospheric density
+    ├── statistic.*       # Aggregate / timing helpers
+    ├── drag/W_drag_*.c   # Exported drag networks
+    └── srp/W_srp_*.c     # Exported SRP networks
 ```
 
-Validates atmospheric drag computations against known models.
+Workflow: train → `esp32_export.py` → open `esp32code/main` in Arduino / PlatformIO → flash ESP32 → compare Serial finals to host with `compare_esp32_host.py` (build with `ADVANCE_EPOCH=0` for a frozen-epoch match).
 
 ### Custom Ray Casting
 
@@ -126,65 +186,59 @@ import pyvista as pv
 import numpy as np
 from core.optimal_ray_tracing import compute_ray_tracing_fast_optimized
 
-# Load your satellite mesh
 mesh = pv.read("models/Aqua+(B).stl")
 mesh = mesh.triangulate().clean()
 
-# Define incident direction (e.g., sun direction)
-r_source = np.array([-1, 0, 0])  # X-axis direction
-r_source = r_source / np.linalg.norm(r_source)
+r_source = np.array([-1, 0, 0], dtype=float)
+r_source /= np.linalg.norm(r_source)
 
-# Perform ray Casting
 results = compute_ray_tracing_fast_optimized(mesh, r_source, res_x=500, res_y=500)
-
 print(f"Hit points: {len(results['hit_points'])}")
 print(f"Pixel area: {results['pixel_area']}")
 ```
 
 ## 🔬 Example Workflow
 
-1. **Load satellite geometry**
-2. **Define solar/velocity vector**
-3. **Perform ray tracing**
-4. **Compute force/torque coefficients**
-5. **Validate against reference models**
+1. **Load satellite geometry** (`models/` / `satellite_geometries`)
+2. **Create training data** (`create_training_data_*.py`)
+3. **Train ANN** (`optimal_ann_parallel_v2.py`)
+4. **Run host simulations** (`simulations/sim_0X_*.py`)
+5. **Export weights** (`scripts/esp32_export.py`)
+6. **Flash and verify on ESP32** (`esp32code/`, optional `compare_esp32_host.py`)
 
 ## 🛠️ Development
 
 ### Running Tests
 
 ```bash
-# Install test dependencies
 pip install pytest pytest-cov
-
-# Run tests
 pytest tests/
 ```
 
 ### Code Style
 
-This project follows PEP 8 guidelines. Format code using:
+This project follows PEP 8 guidelines:
 
 ```bash
 pip install black
-black src/
+black .
 ```
 
 ## 📊 Dependencies
 
 Key dependencies include:
 
-- `numpy` - Numerical computations
-- `pyvista` - 3D visualization and ray tracing
-- `scipy` - Scientific computing utilities
-- `matplotlib` - Plotting and visualization
-- `rich` - Terminal output formatting
+- `numpy` — Numerical computations
+- `pyvista` — 3D visualization and ray tracing
+- `scipy` — Scientific computing utilities
+- `matplotlib` — Plotting and visualization
+- `rich` — Terminal output formatting
 
 See `requirements.txt` for the complete list.
 
 ## 📝 License
 
-This project is licensed under the MIT License - see below for details:
+This project is licensed under the MIT License — see below for details:
 
 ```
 MIT License
@@ -218,7 +272,6 @@ SOFTWARE.
 **Alice Hudson**  
 📧 alicehudson09@gmail.com
 
-
 ## 🙏 Acknowledgments
 
 - PyVista team for the excellent 3D visualization library
@@ -229,12 +282,12 @@ SOFTWARE.
 For questions, issues, or contributions:
 
 - 📧 Email: els.obrq@gmail.com
-- 🐛 Issues: [GitHub Issues](https://github.com/yourusername/ml-base-model-for-drag-and-srp/issues)
+- 🐛 Issues: Open an issue in the project repository
 - 💡 Feature Requests: Open an issue with the `enhancement` label
 
 ## 🚧 Project Status
 
-**Active Development** - This project is actively maintained and welcomes contributions.
+**Active Development** — This project is actively maintained and welcomes contributions.
 
 ### Roadmap
 
@@ -255,6 +308,7 @@ Contributions are welcome! Please follow these steps:
 5. Open a Pull Request
 
 Please ensure your code:
+
 - Follows PEP 8 style guidelines
 - Includes appropriate documentation
 - Passes all existing tests
