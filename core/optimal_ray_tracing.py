@@ -153,94 +153,11 @@ def compute_ray_tracing_fast_optimized(mesh: pv.PolyData, r_source: np.ndarray,
 
     # cell_ids_f = res_prop['cell_ids']
     cos_th_f = res_prop['cos_th']
-
-    # Real area of each cell in the mesh
-    # cell_sizes = mesh.compute_cell_sizes(length=False, volume=False)
-    # cell_area_all = np.asarray(cell_sizes['Area'], dtype=np.float64)
-
     # Raw projected area per hit (unclamped)
     raw_area = np.abs(px_area / cos_th_f)
 
-    # # Separate gap-filled pixels (cell_id == -1) from real hits
-    # valid_mask = cell_ids_f >= 0
-    # valid_ids = cell_ids_f[valid_mask]
-    #
-    # # Per-cell: sum of raw areas attributed by all rays hitting that cell
-    # unique_cells, inverse_idx = np.unique(valid_ids, return_inverse=True)
-    # raw_sum_per_cell = np.zeros(len(unique_cells), dtype=np.float64)
-    # np.add.at(raw_sum_per_cell, inverse_idx, raw_area[valid_mask])
-    #
-    # # Real area of each unique cell
-    # real_area_per_cell = cell_area_all[unique_cells]
-    #
-    # # Scale factor: if rays over-attribute, scale down proportionally
-    # scale = np.ones(len(unique_cells), dtype=np.float64)
-    # over_mask = raw_sum_per_cell > real_area_per_cell
-    # scale[over_mask] = real_area_per_cell[over_mask] / raw_sum_per_cell[over_mask]
-    #
-    # # Apply per-hit: each hit gets its raw_area scaled by its cell's factor
-    # Area_r = raw_area.copy()
-    # Area_r[valid_mask] = raw_area[valid_mask] * scale[inverse_idx]
-    #
-    # # Gap-filled pixels: cap at max neighbor area (conservative fallback)
-    # gap_mask = ~valid_mask
-    # if gap_mask.any():
-    #     Area_r[gap_mask] = px_area
-    #
-    # res_prop['area_proj'] = Area_r
-
     res_prop['area_proj'] = raw_area
     return res_prop
-
-
-def filter_edge_artifacts_optimized(hits, cell_normals, cos_th, cell_ids, ray_ids, mesh):
-    """
-    Remove hits near mesh edges/corners where ray tracing can hit the wrong face.
-    Keeps only hits on cells that are far from mesh boundaries.
-    """
-
-    # Get all cell centers
-    cell_centers = mesh.cell_centers().points
-
-    # Get mesh bounds
-    bounds = np.array(mesh.bounds).reshape(3, 2)  # [[xmin, xmax], [ymin, ymax], [zmin, zmax]]
-    mesh_extent = np.max(bounds[:, 1] - bounds[:, 0])
-
-    # Define tolerance: cells within this distance from any boundary are considered "edge cells"
-    edge_tolerance = mesh_extent * 0.02  # 2% of mesh size (adjust as needed)
-
-    # For each hit, get the cell center
-    hit_cell_centers = cell_centers[cell_ids]
-
-    # Check if cell center is near any of the 6 boundary faces
-    near_boundary = np.zeros(len(hits), dtype=bool)
-
-    for axis in range(3):
-        near_min = np.abs(hit_cell_centers[:, axis] - bounds[axis, 0]) < edge_tolerance
-        near_max = np.abs(hit_cell_centers[:, axis] - bounds[axis, 1]) < edge_tolerance
-        near_boundary |= (near_min | near_max)
-
-    # Keep only hits NOT near boundaries
-    valid_hits = ~near_boundary
-
-    # Additional check: verify that the normal is pointing toward the ray source
-    # (cos_th should be negative since ray and normal point in opposite directions)
-    valid_angle = cos_th < -1e-6
-
-    # Combine both conditions
-    final_mask = valid_hits & valid_angle
-
-    n_removed = (~final_mask).sum()
-    print(f"Filtering {n_removed} edge/corner artifacts ({n_removed / len(hits) * 100:.2f}%)")
-
-    return {
-        'hits': hits[final_mask],
-        'normals': cell_normals[final_mask],
-        'cos_th': cos_th[final_mask],
-        'cell_ids': cell_ids[final_mask],
-        'ray_ids': ray_ids[final_mask]
-    }
-
 
 def fill_gaps_by_spatial_interpolation_optimized(res_prop, max_gap_size=2, verbose=1):
     """Optimized gap filling with vectorized projection"""
