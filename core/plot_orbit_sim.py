@@ -222,7 +222,7 @@ def plot_error(folder, pert, log_scale=True, save_path=None):
     model_handles = [
         Line2D([0], [0], color='black', linestyle='-', label='ANN'),
         Line2D([0], [0], color='black', linestyle='-.', label='N-plate'),
-        Line2D([0], [0], color='black', linestyle='--', label='Spherical'),
+        Line2D([0], [0], color='black', linestyle='--', label='Cannonball'),
     ]
     ax_pos.legend(handles=model_handles, loc="lower right")
     ax_vel.legend(handles=model_handles, loc="lower right")
@@ -268,7 +268,7 @@ def plot_hill_frame(folder, pert, alt, models, save_path):
     v_true = gt['states'][:, 3:6]
     t_gt = gt['t']
 
-    labels = {'spherical': 'Spherical Model', 'nplate': 'N-plate Model',
+    labels = {'spherical': 'Cannonball Model', 'nplate': 'N-plate Model',
               'ann': 'ANN Model'}
 
     ncols = len(models)
@@ -298,7 +298,7 @@ def plot_hill_frame(folder, pert, alt, models, save_path):
         for axis_name, idx in [('x', 0), ('y', 1), ('z', 2)]:
             dmin, dmax = rho[:, idx].min(), rho[:, idx].max()
             margin = max((dmax - dmin) * pad, 1e-3)
-            getattr(ax, f'set_{axis_name}lim')(dmin - margin, dmax - margin)
+            getattr(ax, f'set_{axis_name}lim')(dmin - margin, dmax + margin)
 
         ax.set_title(labels.get(model, model))
         ax.set_xlabel('Radial [km]')
@@ -347,7 +347,7 @@ def main():
         plt.show()
         return
 
-    alt = args.alt if args.alt in alt_data else min(alt_data.keys())
+    alt = args.alt if args.alt in alt_data else max(alt_data.keys())
     if args.alt is not None and args.alt not in alt_data:
         print(f"Altitude {args.alt} km not found; using {alt} km instead")
 

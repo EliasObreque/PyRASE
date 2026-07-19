@@ -1489,7 +1489,7 @@ def plot_orbit_hill_frame_alt(results_dict, t_eval, alt, save_path='hill_orbit_c
         for axis, idx in [('x', 0), ('y', 1), ('z', 2)]:
             dmin, dmax = rho[:, idx].min(), rho[:, idx].max()
             margin = max((dmax - dmin) * pad, 1e-3)  # avoid zero range
-            getattr(ax, f'set_{axis}lim')(dmin - margin, dmax - margin)
+            getattr(ax, f'set_{axis}lim')(dmin - margin, dmax + margin)
 
         labels = {'spherical': 'Spherical Model', 'ann': 'ANN Model'}
         ax.set_title(labels[model_name])
