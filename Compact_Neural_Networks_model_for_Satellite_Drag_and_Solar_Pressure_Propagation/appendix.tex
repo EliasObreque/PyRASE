@@ -11,21 +11,25 @@ To complement the validation results of the Python-based PyRASE model, compariso
 \end{figure}
 
 \paragraph{Torque sign:}
-Limited documentation exists to validate the exact torque levels of approximate models. However, this work demonstrates that the sign (direction) of the torque is correct. This is achieved using a well-known rotational geometry, represented in Figure \ref{drag_fan_torque_example}: a fan. Since the expected rotation is known, we know what the sign of the rotation should be with respect to the input vector. The resulting torque from the simulation is shown in Figure \ref{drag_fan_torque_results}, which needs to be negative in X axis. 
+Limited documentation exists to validate the exact torque levels of approximate models. However, this work demonstrates that the sign (direction) of the torque is correct. This is achieved using a well-known rotational geometry, a fan. Since the expected rotation is known, we know what the sign of the rotation should be with respect to the input vector. The resulting torque from the simulation is shown in Figure \ref{drag_fan_torque_results}, which needs to be negative in X axis. 
+
 
 \begin{figure}[h!]
-  \centering
-  \includegraphics[width=0.6\linewidth]{figs/results/fan_torque.png}
-  \caption{Torque on a Fan using PyRASE calculations. The resulting torque must be negative on the $x$-axis.}
-  \label{drag_fan_torque_example}
+	\centering
+	\begin{minipage}{0.38\linewidth}
+		\centering
+		\includegraphics[width=\linewidth]{figs/results/fan_torque.png}\\
+		\textbf{(a)} Fan
+	\end{minipage}\hfill
+	\begin{minipage}{0.6\linewidth}
+		\centering
+		\includegraphics[width=\linewidth]{figs/results/torque_fan_aerodynamics_res_500.png}\\
+		\textbf{(b)} Torque
+	\end{minipage}
+	\caption{Torque on a Fan using PyRASE calculations. The resulting torque must be negative on the $x$-axis.}
+	\label{drag_fan_torque_results}
 \end{figure}
 
-\begin{figure}[h!]
-  \centering
-  \includegraphics[width=0.7\linewidth]{figs/results/torque_fan_aerodynamics_res_500.png}
-  \caption{Torque on a Fan using PyRASE calculations. The resulting torque must be negative on the $x$-axis.}
-  \label{drag_fan_torque_results}
-\end{figure}
 
 \section{Sphere Sampling}
 \label{sphere_sampling}
