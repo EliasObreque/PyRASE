@@ -741,7 +741,7 @@ The final scenario activates the full dynamics at 500~km: $J_2$, gravity-gradien
 
 \subsection{Aqua B satellite test}
 \label{sec:aqua}
-To confirm that the gains observed on the 6U CubeSat are not specific to that geometry, the surrogate is evaluated on the Aqua~B satellite, a real spacecraft with an irregular, non-convex body that resists a faithful analytical panel decomposition (Fig. \ref{fig:aqua_geom}). This is the cross-geometry generalization test: the per-geometry training pipeline is applied unchanged, and the two-order-of-magnitude advantage over the cannonball is expected to reproduce on an independent spacecraft. 
+To confirm that the gains observed on the 6U CubeSat are not specific to that geometry, the surrogate is evaluated on the Aqua~B satellite, a real spacecraft with an irregular, non-convex body that resists a faithful analytical panel decomposition (Fig. \ref{fig:aqua_geom}). This is the cross-geometry generalization test: the per-geometry training pipeline is applied unchanged, and the two-order-of-magnitude advantage over the cannonball is expected to reproduce on an independent spacecraft. For this test, only the isolated drag and SRP scenarios are run: the robustness of the surrogate's advantage under full dynamics was already established on the 6U CubeSat, which demonstrates a property of the method rather than of a particular geometry. The Aqua B evaluation instead targets cross-geometry generalization through the isolated force and torque scenarios.
 
 \begin{figure}[h!]
   \centering
