@@ -1,8 +1,0 @@
----
-description: Keep project AI context under .cursor/
-alwaysApply: true
----
-
-# Project-local context
-
-All agent-generated plans, rules, and project-specific skills belong under `.cursor/` in this repository (`plans/`, `rules/`, `skills/`). Do not write project artifacts to the user-global `~/.cursor/` tree.
