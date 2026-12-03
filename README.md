@@ -272,6 +272,25 @@ SOFTWARE.
 **Alice Hudson**  
 📧 alicehudson09@gmail.com
 
+
+## Citation
+
+If you use this code in your research, please cite:
+
+> Obreque, E., Hudson, A., Wicks, R. T., Khorchef, N., Scullion, E., Riaz, A., Binns, R., & Vernon, J. (2026). Compact neural network models for satellite drag and solar pressure propagation. *Astrodynamics*. https://doi.org/10.1007/s42064-026-0338-0
+
+```bibtex
+@article{obreque2026compact,
+  title   = {Compact neural network models for satellite drag and solar pressure propagation},
+  author  = {Obreque, El{\'\i}as and Hudson, Alice and Wicks, Robert T. and Khorchef, Nassima and Scullion, Eamon and Riaz, Amna and Binns, Richard and Vernon, Jethro},
+  journal = {Astrodynamics},
+  year    = {2026},
+  month   = nov,
+  doi     = {10.1007/s42064-026-0338-0},
+  url     = {https://doi.org/10.1007/s42064-026-0338-0}
+}
+```
+
 ## 🙏 Acknowledgments
 
 - PyVista team for the excellent 3D visualization library
